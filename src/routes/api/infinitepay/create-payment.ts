@@ -135,7 +135,7 @@ export const Route = createFileRoute("/api/infinitepay/create-payment")({
             headers: { "Content-Type": "application/json", Accept: "application/json" },
             body: JSON.stringify(payload),
           });
-          const result = await response.json() as { url?: string };
+          const result = await response.json().catch(() => ({})) as { url?: string };
           const checkoutUrl = String(result.url || "");
           if (!response.ok || !checkoutUrl) {
             await admin.from("gateway_payment_attempts" as never)
@@ -180,7 +180,7 @@ export const Route = createFileRoute("/api/infinitepay/create-payment")({
             try {
               await infinitePayAdmin().from("gateway_payment_attempts" as never)
                 .update({ status: "failed", updated_at: new Date().toISOString() } as never)
-                .eq("id", attemptId).eq("status", "created");
+                .eq("id", attemptId).in("status", ["created", "pending"]).is("response_payload", null);
             } catch { /* mantém o erro original */ }
           }
           return fail("Não foi possível iniciar o pagamento pela InfinitePay.", 500);

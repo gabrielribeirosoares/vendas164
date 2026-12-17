@@ -37,7 +37,90 @@ type PaymentAttempt = {
   provider: string;
   provider_payment_id: string | null;
   response_payload: { handle?: unknown } | null;
+  order_ids: string[];
 };
+
+export async function reconcileActiveProviderAfterDisconnect(
+  admin: ReturnType<typeof infinitePayAdmin>,
+  storeId: string,
+  disconnected: "infinitepay" | "mercadopago",
+): Promise<"mercadopago" | "infinitepay" | null> {
+  const { data: setting, error: settingError } = await admin
+    .from("store_payment_provider_settings" as never)
+    .select("active_provider")
+    .eq("store_id", storeId)
+    .maybeSingle();
+  if (settingError) throw settingError;
+
+  const currentProvider = (setting as unknown as { active_provider?: "mercadopago" | "infinitepay" | null } | null)?.active_provider ?? null;
+  if (currentProvider !== disconnected) {
+    return currentProvider;
+  }
+
+  let nextProvider: "mercadopago" | "infinitepay" | null = null;
+  if (disconnected === "infinitepay") {
+    const { data: mpConnection, error: mpError } = await admin
+      .from("mercadopago_connections" as never)
+      .select("is_active, access_token, encrypted_tokens")
+      .eq("store_id", storeId)
+      .maybeSingle();
+    if (mpError) throw mpError;
+    const mpRow = mpConnection as unknown as { is_active?: boolean; access_token?: string | null; encrypted_tokens?: string | null } | null;
+    if (mpRow?.is_active && (mpRow.access_token || mpRow.encrypted_tokens)) {
+      nextProvider = "mercadopago";
+    }
+  } else {
+    const { data: ipConnection, error: ipError } = await admin
+      .from("infinitepay_connections" as never)
+      .select("is_active")
+      .eq("store_id", storeId)
+      .maybeSingle();
+    if (ipError) throw ipError;
+    const ipRow = ipConnection as unknown as { is_active?: boolean } | null;
+    if (ipRow?.is_active) {
+      nextProvider = "infinitepay";
+    }
+  }
+
+  const { error: upsertError } = await admin
+    .from("store_payment_provider_settings" as never)
+    .upsert({
+      store_id: storeId,
+      active_provider: nextProvider,
+      updated_at: new Date().toISOString(),
+    } as never, { onConflict: "store_id" });
+  if (upsertError) throw upsertError;
+
+  return nextProvider;
+}
+
+export async function getInfinitePayAttemptReturnContext(orderNsu: string): Promise<{ storeSlug: string | null; orderIds: string[] }> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderNsu)) {
+    return { storeSlug: null, orderIds: [] };
+  }
+  try {
+    const admin = infinitePayAdmin();
+    const { data: rawAttempt } = await admin
+      .from("gateway_payment_attempts" as never)
+      .select("store_id, order_ids")
+      .eq("id", orderNsu)
+      .eq("provider", "infinitepay")
+      .maybeSingle();
+    const attempt = rawAttempt as unknown as { store_id?: string; order_ids?: string[] } | null;
+    if (!attempt?.store_id) return { storeSlug: null, orderIds: [] };
+    const { data: store } = await admin
+      .from("stores")
+      .select("slug")
+      .eq("id", attempt.store_id)
+      .maybeSingle();
+    return {
+      storeSlug: store?.slug || null,
+      orderIds: Array.isArray(attempt.order_ids) ? attempt.order_ids : [],
+    };
+  } catch {
+    return { storeSlug: null, orderIds: [] };
+  }
+}
 
 export async function verifyAndConfirmInfinitePay(orderNsu: string, transactionNsu: string, slug: string) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderNsu)) {
@@ -50,20 +133,28 @@ export async function verifyAndConfirmInfinitePay(orderNsu: string, transactionN
   const admin = infinitePayAdmin();
   const { data: rawAttempt, error: attemptError } = await admin
     .from("gateway_payment_attempts" as never)
-    .select("id, store_id, amount, status, provider, provider_payment_id, response_payload")
+    .select("id, store_id, amount, status, provider, provider_payment_id, response_payload, order_ids")
     .eq("id", orderNsu)
     .maybeSingle();
   if (attemptError || !rawAttempt) throw new Error("Tentativa de pagamento não encontrada.");
   const attempt = rawAttempt as unknown as PaymentAttempt;
   if (attempt.provider !== "infinitepay") throw new Error("Esta cobrança pertence a outro meio de pagamento.");
 
-  const { data: rawConnection, error: connectionError } = await admin
-    .from("infinitepay_connections" as never)
-    .select("handle, is_active")
-    .eq("store_id", attempt.store_id)
-    .maybeSingle();
-  const connection = rawConnection as unknown as { handle: string; is_active: boolean } | null;
-  if (connectionError || !connection?.is_active) throw new Error("Conta InfinitePay desconectada.");
+  const savedHandle = typeof attempt.response_payload?.handle === "string" && attempt.response_payload.handle.trim()
+    ? attempt.response_payload.handle.trim()
+    : null;
+
+  let verificationHandle = savedHandle;
+  if (!verificationHandle) {
+    const { data: rawConnection, error: connectionError } = await admin
+      .from("infinitepay_connections" as never)
+      .select("handle, is_active")
+      .eq("store_id", attempt.store_id)
+      .maybeSingle();
+    const connection = rawConnection as unknown as { handle: string; is_active: boolean } | null;
+    if (connectionError || !connection?.is_active) throw new Error("Conta InfinitePay desconectada.");
+    verificationHandle = connection.handle;
+  }
 
   const response = await fetch("https://api.checkout.infinitepay.io/payment_check", {
     method: "POST",
@@ -71,7 +162,7 @@ export async function verifyAndConfirmInfinitePay(orderNsu: string, transactionN
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
       // A cobrança deve ser verificada na conta (tag) em que o link foi criado.
-      handle: typeof attempt.response_payload?.handle === "string" ? attempt.response_payload.handle : connection.handle,
+      handle: verificationHandle,
       order_nsu: attempt.id,
       transaction_nsu: transactionNsu,
       slug,
@@ -104,5 +195,11 @@ export async function verifyAndConfirmInfinitePay(orderNsu: string, transactionN
     provider_payment_id: transactionNsu,
     updated_at: new Date().toISOString(),
   } as never).eq("id", attempt.id);
-  return { success: true, attemptId: attempt.id };
+  const { data: store } = await admin.from("stores").select("slug").eq("id", attempt.store_id).maybeSingle();
+  return {
+    success: true,
+    attemptId: attempt.id,
+    storeSlug: store?.slug || null,
+    orderIds: Array.isArray(attempt.order_ids) ? attempt.order_ids : [],
+  };
 }

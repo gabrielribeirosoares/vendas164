@@ -166,3 +166,57 @@ test("InfinitePay callbacks verify status and amount with the provider before co
   assert.match(mercadoPagoCreatePayment, /providerError\.message/);
   assert.match(mercadoPagoCreatePayment, /email ocultado/);
 });
+
+test("InfinitePay tag changes, disconnect fallback, and store-branded checkout flow are enforced", async () => {
+  const [
+    server,
+    createPayment,
+    ipReturn,
+    ipSettings,
+    mpServer,
+    mpCreatePayment,
+    paymentSettingsTab,
+    storeCheckoutPage,
+    storePage,
+    storeOrdersTab,
+  ] = await Promise.all([
+    readFile(new URL("../src/lib/infinitePay.server.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/routes/api/infinitepay/create-payment.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/routes/api/infinitepay/return.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/routes/api/infinitepay/settings.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/lib/mercadoPago.server.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/routes/api/mercadopago/create-payment.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/vendedor/PaymentSettingsTab.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/routes/loja.$slug.pagar.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/routes/loja.$slug.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/store/StoreOrdersTab.tsx", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(createPayment, /handle: connection\.handle/);
+  assert.match(createPayment, /savedHandle !== connection\.handle/);
+  assert.match(createPayment, /response\.json\(\)\.catch\(\(\) => \(\{\}\)\)/);
+  assert.match(createPayment, /\.in\("status", \["created", "pending"\]\)\.is\("response_payload", null\)/);
+
+  assert.match(server, /attempt\.response_payload\?\.handle/);
+  assert.match(server, /export async function reconcileActiveProviderAfterDisconnect/);
+  assert.match(ipSettings, /reconcileActiveProviderAfterDisconnect/);
+  assert.match(mpServer, /reconcileActiveProviderAfterDisconnect/);
+
+  assert.match(paymentSettingsTab, /Alterar a InfiniteTag substituirá os links de pagamento pendentes/);
+  assert.match(paymentSettingsTab, /Verificando integrações de pagamento/);
+  assert.doesNotMatch(paymentSettingsTab, /Verificando conexão com o Mercado Pago/);
+
+  assert.match(ipReturn, /\/loja\/\$\{encodeURIComponent\(storeSlug\)\}\/pagar/);
+  assert.match(mpCreatePayment, /\/loja\/\$\{encodeURIComponent\(store\.slug\)\}\/pagar/);
+
+  assert.match(storeCheckoutPage, /createFileRoute\("\/loja\/\$slug\/pagar"\)/);
+  assert.match(storeCheckoutPage, /store\.primary_color/);
+  assert.match(storeCheckoutPage, /parseOrderIdsParam\(search\.pedidos\)/);
+  assert.match(storeCheckoutPage, /url\.searchParams\.get\("infinitepay"\)/);
+  assert.match(storeCheckoutPage, /\/api\/mercadopago\/payment-status/);
+
+  assert.match(storePage, /matchRoute\(\{ to: "\/loja\/\$slug\/pagar", fuzzy: true \}\)/);
+  assert.match(storePage, /StoreOrdersTab/);
+  assert.match(storePage, /#meus-pedidos/);
+  assert.match(storeOrdersTab, /to: "\/loja\/\$slug\/pagar"/);
+});

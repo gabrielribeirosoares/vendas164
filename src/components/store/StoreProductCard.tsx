@@ -14,6 +14,7 @@ interface StoreProductCardProps {
   storeSlug: string;
   primaryColor?: string | null;
   customBadge?: string | null;
+  stockDisplayThreshold?: number | null;
   onAdd: (event: MouseEvent, product: Product) => void;
 }
 
@@ -22,6 +23,7 @@ export function StoreProductCard({
   storeSlug,
   primaryColor,
   customBadge,
+  stockDisplayThreshold,
   onAdd,
 }: StoreProductCardProps) {
   const themeTextColor = getReadableTextColor(primaryColor || "#e11d48");
@@ -116,7 +118,7 @@ export function StoreProductCard({
 
         <div className="mt-auto space-y-2">
           {(() => {
-            const stockInfo = formatStoreProductCardStock(product);
+            const stockInfo = formatStoreProductCardStock(product, stockDisplayThreshold);
             return (
               <p
                 className={`text-xs font-medium ${

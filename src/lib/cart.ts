@@ -11,6 +11,7 @@ export interface CartItem {
   variantId?: string;
   variantName?: string;
   storeId: string;
+  storeSlug?: string;
   storeName?: string;
   quantity: number;
   selectedInstallment: number;

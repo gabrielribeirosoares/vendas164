@@ -5,10 +5,11 @@ import React, { useState, useRef, useMemo, useEffect, useDeferredValue } from 'r
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { brl, isOrderProntaEntrega, whatsappLink } from '@/lib/format';
+import { getStoreFullUrl } from '@/lib/subdomain';
 import { trackOrder } from '@/lib/trackingService';
 import { toast } from 'sonner';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { MessageCircle, Clock, Package, Truck, ChevronDown, Trash2, XCircle, Search, Filter, LayoutGrid, List, Download, Plus, ExternalLink, Zap, Loader2, RefreshCw, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { MessageCircle, Clock, Package, Truck, ChevronDown, CreditCard, Trash2, XCircle, Search, Filter, LayoutGrid, List, Download, Plus, ExternalLink, Zap, Loader2, RefreshCw, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { notifyCustomerOrderUpdateServer } from '@/lib/push';
 import { Card, CardContent } from '@/components/ui/card';
@@ -108,7 +109,7 @@ function isMissingPaginationRpc(error: { code?: string; message?: string } | nul
   );
 }
 
-function getOrderSummaryMessage(o: OrderRow, quantity: number, displayName: string) {
+function getOrderSummaryMessage(o: OrderRow, quantity: number, displayName: string, paymentUrl?: string) {
   const modelName = `${o.products?.brand || ''} ${o.products?.model || 'Miniatura'}${o.variant_name ? ` — ${o.variant_name}` : ''}`.trim();
   const total = Number(o.total_price) * quantity;
   const customSignal = Number((o.products as any)?.down_payment_amount || 0);
@@ -135,10 +136,14 @@ function getOrderSummaryMessage(o: OrderRow, quantity: number, displayName: stri
     msg += `- Pagamento na chegada do produto.\n`;
   }
 
+  if (paymentUrl && o.payment_status !== "quitado" && o.payment_status !== "cancelado" && o.delivery_status !== "cancelado") {
+    msg += `\n💳 *Pagar online com segurança:* ${paymentUrl}\n`;
+  }
+
   msg += `\nAgradecemos a preferência!`;
   return msg;
 }
-function getWhatsAppTemplates(o: OrderRow, quantity: number, displayName: string, storePixKey?: string) {
+function getWhatsAppTemplates(o: OrderRow, quantity: number, displayName: string, storePixKey?: string, paymentUrl?: string) {
   const modelName = `${o.products?.brand || ''} ${o.products?.model || 'Miniatura'}${o.variant_name ? ` — ${o.variant_name}` : ''}`.trim();
   const customSignal = Number((o.products as any)?.down_payment_amount || 0);
   const expectedSignal = (customSignal > 0 ? customSignal : Math.round(Number(o.total_price) * 0.2 * 100) / 100) * quantity;
@@ -149,12 +154,13 @@ function getWhatsAppTemplates(o: OrderRow, quantity: number, displayName: string
   const tracking = o.tracking_code?.trim();
   const trackingLink = tracking ? `https://rastreamento.correios.com.br/app/index.php?codigo=${encodeURIComponent(tracking)}` : '';
   const pixInfo = storePixKey ? `\n\n🔑 *Chave PIX da loja:* ${storePixKey}` : '';
+  const paymentLinkInfo = paymentUrl ? `\n\n💳 *Pagar online com segurança:* ${paymentUrl}` : '';
 
-  const summary = getOrderSummaryMessage(o, quantity, displayName);
+  const summary = getOrderSummaryMessage(o, quantity, displayName, paymentUrl);
 
-  const signalReminder = `Olá ${displayName}!\n\nPassando para lembrar da sua reserva da miniatura *${modelName}*${quantity > 1 ? ` (${quantity}x)` : ''}.\n\n📌 *Valor do Sinal:* ${brl(signal)}${o.reservation_expires_at ? `\n⏳ *Prazo de Validade:* ${new Date(o.reservation_expires_at).toLocaleDateString("pt-BR")}` : ''}${pixInfo}\n\nAssim que efetuar o pagamento do sinal, nos envie o comprovante para confirmarmos sua reserva! Muito obrigado!`;
+  const signalReminder = `Olá ${displayName}!\n\nPassando para lembrar da sua reserva da miniatura *${modelName}*${quantity > 1 ? ` (${quantity}x)` : ''}.\n\n📌 *Valor do Sinal:* ${brl(signal)}${o.reservation_expires_at ? `\n⏳ *Prazo de Validade:* ${new Date(o.reservation_expires_at).toLocaleDateString("pt-BR")}` : ''}${pixInfo}${paymentLinkInfo}\n\nAssim que efetuar o pagamento do sinal, nos envie o comprovante para confirmarmos sua reserva! Muito obrigado!`;
 
-  const arrived = `Olá ${displayName}, ótimas notícias! 📦🎉\n\nA sua miniatura *${modelName}*${quantity > 1 ? ` (${quantity}x)` : ''} acabou de chegar em nosso estoque!\n\n💰 *Saldo a pagar a pagar:* ${brl(remaining)}${pixInfo}\n\nPor favor, nos envie o comprovante e confirme seu endereço de entrega para realizarmos o despacho!`;
+  const arrived = `Olá ${displayName}, ótimas notícias! 📦🎉\n\nA sua miniatura *${modelName}*${quantity > 1 ? ` (${quantity}x)` : ''} acabou de chegar em nosso estoque!\n\n💰 *Saldo a pagar:* ${brl(remaining)}${pixInfo}${paymentLinkInfo}\n\nPor favor, nos envie o comprovante e confirme seu endereço de entrega para realizarmos o despacho!`;
 
   const shipped = `Olá ${displayName}! 🚚💨\n\nSeu pedido da miniatura *${modelName}* foi postado e já está a caminho!\n\n📦 *Código de Rastreio:* ${tracking || 'Em processamento'}${trackingLink ? `\n🔗 *Acompanhe pelo link:* ${trackingLink}` : ''}\n\nQualquer dúvida estamos à disposição!`;
 
@@ -168,6 +174,8 @@ function getWhatsAppTemplates(o: OrderRow, quantity: number, displayName: string
 
 interface OrderWhatsAppDropdownProps {
   order: OrderRow;
+  orderIds?: string[];
+  storeSlug?: string;
   quantity: number;
   displayName: string;
   phone?: string | null;
@@ -177,17 +185,45 @@ interface OrderWhatsAppDropdownProps {
 
 function OrderWhatsAppDropdown({
   order,
+  orderIds,
+  storeSlug,
   quantity,
   displayName,
   phone,
   pixKey,
   variant = "badge",
 }: OrderWhatsAppDropdownProps) {
+  const canPayOnline =
+    Boolean(storeSlug) &&
+    order.payment_status !== "quitado" &&
+    order.payment_status !== "cancelado" &&
+    order.delivery_status !== "cancelado";
+  const targetIds = (orderIds && orderIds.length > 0 ? orderIds : [order.id]).slice(0, 25);
+  const paymentUrl = canPayOnline && storeSlug
+    ? `${getStoreFullUrl(storeSlug)}/pagar?pedidos=${encodeURIComponent(targetIds.join(","))}`
+    : undefined;
+
   if (!phone) {
+    if (paymentUrl) {
+      return (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 gap-1 px-2 text-[11px]"
+          onClick={() => {
+            navigator.clipboard.writeText(paymentUrl);
+            toast.success("Link de pagamento copiado!");
+          }}
+        >
+          <CreditCard className="size-3 text-primary" /> Copiar link
+        </Button>
+      );
+    }
     return <span className="text-xs text-muted-foreground/60 italic">Sem WhatsApp</span>;
   }
 
-  const templates = getWhatsAppTemplates(order, quantity, displayName, pixKey || undefined);
+  const templates = getWhatsAppTemplates(order, quantity, displayName, pixKey || undefined, paymentUrl);
 
   return (
     <DropdownMenu>
@@ -215,6 +251,24 @@ function OrderWhatsAppDropdown({
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
+        {paymentUrl && (
+          <>
+            <DropdownMenuItem
+              className="flex items-center gap-2 cursor-pointer text-xs py-2"
+              onClick={() => {
+                navigator.clipboard.writeText(paymentUrl);
+                toast.success("Link de pagamento copiado!");
+              }}
+            >
+              <CreditCard className="size-4 text-primary shrink-0" />
+              <div className="flex flex-col">
+                <span className="font-semibold">Copiar link de pagamento</span>
+                <span className="text-[10px] text-muted-foreground">Abre a tela da loja já pronta para pagar</span>
+              </div>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuLabel className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Templates Rápidos</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
@@ -288,6 +342,7 @@ function OrdersTabContent({
   persistenceKey,
   orders,
   storeId,
+  storeSlug,
   storeColor,
   storeName,
   products = [],
@@ -297,6 +352,7 @@ function OrdersTabContent({
   persistenceKey: string;
   orders: OrderRow[];
   storeId?: string;
+  storeSlug?: string;
   storeColor?: string;
   storeName?: string;
   products?: Product[];
@@ -1298,9 +1354,11 @@ function OrdersTabContent({
                             <span className="text-xs font-semibold">{brl(Number(o.total_price) * quantity)}</span>
                             <div className="flex items-center gap-1">
                               {quantity > 1 && <Badge variant="outline" className="text-[9px] px-1 h-4">{quantity}x</Badge>}
-                              {clientPhone && (
+                              {(clientPhone || storeSlug) && (
                                 <OrderWhatsAppDropdown
                                   order={o}
+                                  orderIds={item.ids}
+                                  storeSlug={storeSlug}
                                   quantity={quantity}
                                   displayName={displayName}
                                   phone={clientPhone}
@@ -1464,6 +1522,8 @@ function OrdersTabContent({
                           <div className="mt-3 space-y-3">
                           <OrderWhatsAppDropdown
                             order={o}
+                            orderIds={item.ids}
+                            storeSlug={storeSlug}
                             quantity={quantity}
                             displayName={displayName}
                             phone={clientPhone}
@@ -1698,6 +1758,8 @@ function OrdersTabContent({
                       <div className="mt-1 no-print">
                         <OrderWhatsAppDropdown
                           order={o}
+                          orderIds={item.ids}
+                          storeSlug={storeSlug}
                           quantity={quantity}
                           displayName={displayName}
                           phone={clientPhone}

@@ -263,6 +263,7 @@ export type Database = {
           slug: string | null
           sku?: string | null
           observation?: string | null
+          custom_badge?: string | null
         }
         Insert: {
           product_kind?: string
@@ -292,6 +293,7 @@ export type Database = {
           slug?: string | null
           sku?: string | null
           observation?: string | null
+          custom_badge?: string | null
         }
         Update: {
           product_kind?: string
@@ -321,6 +323,7 @@ export type Database = {
           slug?: string | null
           sku?: string | null
           observation?: string | null
+          custom_badge?: string | null
         }
         Relationships: [
           {
@@ -375,6 +378,10 @@ export type Database = {
           status?: string | null
           rejection_reason?: string | null
           whatsapp_number: string | null
+          banner_text?: string | null
+          stock_display_threshold?: number | null
+          custom_brands?: string[] | null
+          whatsapp_template?: string | null
         }
         Insert: {
           wheels_enabled?: boolean
@@ -394,6 +401,10 @@ export type Database = {
           status?: string | null
           rejection_reason?: string | null
           whatsapp_number?: string | null
+          banner_text?: string | null
+          stock_display_threshold?: number | null
+          custom_brands?: string[] | null
+          whatsapp_template?: string | null
         }
         Update: {
           wheels_enabled?: boolean
@@ -413,6 +424,10 @@ export type Database = {
           status?: string | null
           rejection_reason?: string | null
           whatsapp_number?: string | null
+          banner_text?: string | null
+          stock_display_threshold?: number | null
+          custom_brands?: string[] | null
+          whatsapp_template?: string | null
         }
         Relationships: []
       }

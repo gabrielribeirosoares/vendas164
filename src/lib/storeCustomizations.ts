@@ -1,6 +1,7 @@
 // Helper module for Store Announcement Banner, Product Custom Badges, and Store Reviews
 
-export function getStoreBanner(storeId: string): string {
+export function getStoreBanner(storeId: string, dbBanner?: string | null): string {
+  if (typeof dbBanner === "string") return dbBanner.trim();
   if (!storeId) return "";
   try {
     return localStorage.getItem(`minipre_store_banner_${storeId}`) || "";
@@ -18,7 +19,8 @@ export function saveStoreBanner(storeId: string, bannerText: string) {
   }
 }
 
-export function getProductBadge(productId: string): string {
+export function getProductBadge(productId: string, dbBadge?: string | null): string {
+  if (typeof dbBadge === "string") return dbBadge.trim();
   if (!productId) return "";
   try {
     return localStorage.getItem(`minipre_product_badge_${productId}`) || "";
@@ -148,19 +150,36 @@ export async function fetchStoreReviewsFromSupabase(storeId: string): Promise<St
   return getStoreReviews(storeId);
 }
 
-export async function saveStoreReviewToSupabase(storeId: string, review: Omit<StoreReview, "id" | "created_at">) {
-  const localUpdated = addStoreReview(storeId, review);
-  try {
-    await supabase.from("store_reviews" as any).insert({
-      store_id: storeId,
-      author_name: review.author_name,
-      rating: review.rating,
-      comment: review.comment,
-    });
-  } catch (e) {
-    // Fallback silently if table does not exist
+export async function saveStoreReviewToSupabase(
+  storeId: string,
+  review: Omit<StoreReview, "id" | "created_at"> & { user_id?: string },
+) {
+  const payload: Record<string, unknown> = {
+    store_id: storeId,
+    author_name: review.author_name,
+    rating: review.rating,
+    comment: review.comment,
+  };
+  if (review.user_id) payload.user_id = review.user_id;
+
+  let { error } = await supabase.from("store_reviews" as any).insert(payload);
+  if (error && review.user_id && (error.code === "PGRST204" || error.message?.includes("user_id"))) {
+    delete payload.user_id;
+    const retry = await supabase.from("store_reviews" as any).insert(payload);
+    error = retry.error;
   }
-  return localUpdated;
+
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error("Você já enviou uma avaliação para esta loja.");
+    }
+    if (error.code === "42501" || error.message?.toLowerCase().includes("row-level security")) {
+      throw new Error("Apenas clientes com pedido na loja podem enviar uma avaliação.");
+    }
+    throw new Error("Não foi possível salvar sua avaliação agora. Tente novamente.");
+  }
+
+  return fetchStoreReviewsFromSupabase(storeId);
 }
 
 export function getReadableTextColor(backgroundColor?: string | null) {

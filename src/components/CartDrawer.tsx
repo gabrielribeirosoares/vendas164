@@ -63,6 +63,12 @@ export function CartDrawer() {
     void refreshPrices({ silent: true });
   }, [isOpen]);
 
+  useEffect(() => {
+    const handleOpenCart = () => setIsOpen(true);
+    window.addEventListener("vendas164:open-cart", handleOpenCart);
+    return () => window.removeEventListener("vendas164:open-cart", handleOpenCart);
+  }, []);
+
   async function handleCheckout() {
     if (checkoutLock.current || busy || cart.items.length === 0) return;
     if (!user) {
@@ -75,7 +81,14 @@ export function CartDrawer() {
     setReserving(true);
     setErrorMessage('');
     try {
-      const orderIds = await checkoutCart(cart.getRequestId(), cart.items.map(item => ({
+      const snapshotItems = [...cart.items];
+      const snapshotStores = [...new Set(snapshotItems.map(item => item.storeId))];
+      const snapshotSignal = cart.getCartDownPaymentTotal();
+      const hasPayableNow = snapshotSignal > 0 || snapshotItems.some(
+        item => item.isProntaEntrega || (!item.hasNoSignal && item.totalPrice > 0),
+      );
+
+      const orderIds = await checkoutCart(cart.getRequestId(), snapshotItems.map(item => ({
         product_id: item.productId,
         variant_id: item.variantId,
         quantity: item.quantity,
@@ -85,12 +98,11 @@ export function CartDrawer() {
       })));
       cart.clearCart();
       setIsOpen(false);
-      toast.success('Reservas confirmadas! Acompanhe os pagamentos no seu painel.');
       
       // The server resolves the recipient from an authenticated, recent order.
       const notifiedStores = new Set<string>();
       let orderIndex = 0;
-      for(const item of cart.items) {
+      for(const item of snapshotItems) {
         const orderId = orderIds[orderIndex];
         orderIndex += item.quantity;
         if(orderId && !notifiedStores.has(item.storeId)) {
@@ -100,6 +112,33 @@ export function CartDrawer() {
       }
 
       await queryClient.invalidateQueries();
+      if (snapshotStores.length === 1 && orderIds.length > 0) {
+        let storeSlug = snapshotItems[0]?.storeSlug;
+        if (!storeSlug) {
+          const { data: storeRow } = await supabase
+            .from('stores')
+            .select('slug')
+            .eq('id', snapshotStores[0])
+            .maybeSingle();
+          storeSlug = storeRow?.slug;
+        }
+        if (storeSlug) {
+          if (hasPayableNow) {
+            toast.success('Reservas confirmadas! Finalize o pagamento na tela da loja.');
+            navigate({
+              to: '/loja/$slug/pagar',
+              params: { slug: storeSlug },
+              search: { pedidos: orderIds.join(',') },
+            });
+          } else {
+            toast.success('Reservas confirmadas! Acompanhe em Meus Pedidos.');
+            window.location.assign(`/loja/${encodeURIComponent(storeSlug)}#meus-pedidos`);
+          }
+          return;
+        }
+      }
+
+      toast.success('Reservas confirmadas! Acompanhe os pagamentos no seu painel.');
       navigate({ to: '/painel' });
     } catch (error) {
       setErrorMessage(reservationErrorMessage(error));

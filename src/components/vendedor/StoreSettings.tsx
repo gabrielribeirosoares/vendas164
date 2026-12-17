@@ -37,7 +37,7 @@ export function BrandingTab({ store, userId }: { store: Store; userId: string })
   const [form, setForm] = useState({
     name: store.name,
     description: store.description ?? "",
-    banner: getStoreBanner(store.id),
+    banner: getStoreBanner(store.id, store.banner_text),
     whatsapp_number: store.whatsapp_number ?? "",
     pix_key: (store as any).pix_key ?? "",
     primary_color: store.primary_color || "#e11d48",
@@ -48,11 +48,15 @@ export function BrandingTab({ store, userId }: { store: Store; userId: string })
     default_installment_due_day: store.default_installment_due_day?.toString() ?? "",
   });
   const [stockThreshold, setStockThreshold] = useState<string>(() => {
-    const val = getStoreStockDisplayThreshold(store.id);
+    const val = getStoreStockDisplayThreshold(store.id, store.stock_display_threshold);
     return val !== null ? val.toString() : "";
   });
   const [saving, setSaving] = useState(false);
-  const [selectedBrands, setSelectedBrands] = useState<string[]>(() => getStoreBrands(store.id));
+  const [selectedBrands, setSelectedBrands] = useState<string[]>(() =>
+    Array.isArray(store.custom_brands) && store.custom_brands.length > 0
+      ? store.custom_brands
+      : getStoreBrands(store.id),
+  );
   const [newCustomBrand, setNewCustomBrand] = useState("");
   const themeTextColor = getReadableTextColor(form.primary_color);
 
@@ -118,6 +122,9 @@ export function BrandingTab({ store, userId }: { store: Store; userId: string })
       name: cleanName,
       slug: cleanSlug,
       description: form.description.trim() || null,
+      banner_text: form.banner.trim() || null,
+      stock_display_threshold: parsedThreshold && parsedThreshold > 0 ? parsedThreshold : null,
+      custom_brands: selectedBrands,
       whatsapp_number: form.whatsapp_number.trim() || null,
       primary_color: form.primary_color,
       logo_url: logo,
@@ -145,8 +152,19 @@ export function BrandingTab({ store, userId }: { store: Store; userId: string })
       .update(updatePayload)
       .eq("id", store.id);
 
-    if (error && (error.code === "PGRST204" || error.message?.includes("pix_key") || (error as any).status === 400)) {
+    if (
+      error &&
+      (error.code === "PGRST204" ||
+        error.message?.includes("pix_key") ||
+        error.message?.includes("banner_text") ||
+        error.message?.includes("stock_display_threshold") ||
+        error.message?.includes("custom_brands") ||
+        (error as any).status === 400)
+    ) {
       delete updatePayload.pix_key;
+      delete updatePayload.banner_text;
+      delete updatePayload.stock_display_threshold;
+      delete updatePayload.custom_brands;
       const retry = await supabase.from("stores").update(updatePayload).eq("id", store.id);
       error = retry.error;
     }

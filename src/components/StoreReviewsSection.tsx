@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { Star, MessageSquarePlus, CheckCircle2, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,6 +14,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { supabase } from "@/integrations/supabase/client";
+import { useSession } from "@/lib/session";
 import { fetchStoreReviewsFromSupabase, saveStoreReviewToSupabase, getStoreReviews, type StoreReview } from "@/lib/storeCustomizations";
 
 interface StoreReviewsSectionProps {
@@ -21,38 +25,96 @@ interface StoreReviewsSectionProps {
 }
 
 export function StoreReviewsSection({ storeId, storeName, primaryColor = "#e11d48" }: StoreReviewsSectionProps) {
+  const { user } = useSession();
+  const navigate = useNavigate();
   const [reviews, setReviews] = useState<StoreReview[]>(() => getStoreReviews(storeId));
 
   React.useEffect(() => {
     fetchStoreReviewsFromSupabase(storeId).then(setReviews);
   }, [storeId]);
+
+  const { data: buyerEligibility } = useQuery({
+    queryKey: ["can-review-store", user?.id, storeId],
+    enabled: !!user && !!storeId,
+    staleTime: 60 * 1000,
+    queryFn: async () => {
+      const [{ count }, { data: profile }] = await Promise.all([
+        supabase
+          .from("orders")
+          .select("id", { count: "exact", head: true })
+          .eq("store_id", storeId)
+          .eq("user_id", user!.id)
+          .neq("payment_status", "cancelado")
+          .neq("delivery_status", "cancelado"),
+        supabase.from("profiles").select("name").eq("id", user!.id).maybeSingle(),
+      ]);
+      return {
+        canReview: (count ?? 0) > 0,
+        profileName: profile?.name || "",
+      };
+    },
+  });
+
+  const canReview = Boolean(buyerEligibility?.canReview);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [authorName, setAuthorName] = useState("");
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
   const [hoverRating, setHoverRating] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
 
   const averageRating = (
     reviews.reduce((acc, r) => acc + r.rating, 0) / (reviews.length || 1)
   ).toFixed(1);
 
+  function openReviewDialog() {
+    if (!user) {
+      toast.info("Entre na sua conta para avaliar esta loja.");
+      navigate({
+        to: "/auth",
+        search: {
+          loja: storeId,
+          next: typeof window !== "undefined" ? window.location.pathname : undefined,
+        },
+      });
+      return;
+    }
+    if (!canReview) {
+      toast.info("Apenas clientes que já reservaram ou compraram nesta loja podem deixar uma avaliação verificada.");
+      return;
+    }
+    if (!authorName && buyerEligibility?.profileName) {
+      setAuthorName(buyerEligibility.profileName);
+    }
+    setDialogOpen(true);
+  }
+
   async function handleSubmitReview(e: React.FormEvent) {
     e.preventDefault();
+    if (!user) return openReviewDialog();
     if (!authorName.trim()) return toast.error("Por favor, digite seu nome.");
     if (!comment.trim()) return toast.error("Por favor, escreva um breve comentário.");
 
-    const updated = await saveStoreReviewToSupabase(storeId, {
-      author_name: authorName.trim(),
-      rating,
-      comment: comment.trim(),
-    });
+    setSubmitting(true);
+    try {
+      const updated = await saveStoreReviewToSupabase(storeId, {
+        user_id: user.id,
+        author_name: authorName.trim(),
+        rating,
+        comment: comment.trim(),
+      });
 
-    setReviews(updated);
-    setDialogOpen(false);
-    setAuthorName("");
-    setComment("");
-    setRating(5);
-    toast.success("Obrigado pela sua avaliação!");
+      setReviews(updated);
+      setDialogOpen(false);
+      setAuthorName("");
+      setComment("");
+      setRating(5);
+      toast.success("Obrigado pela sua avaliação!");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível publicar sua avaliação.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -93,7 +155,7 @@ export function StoreReviewsSection({ storeId, storeName, primaryColor = "#e11d4
           </div>
 
           <Button
-            onClick={() => setDialogOpen(true)}
+            onClick={openReviewDialog}
             size="sm"
             className="gap-1.5 font-semibold text-xs h-10 shadow-sm"
             style={{ backgroundColor: primaryColor, color: "#fff" }}
@@ -114,7 +176,7 @@ export function StoreReviewsSection({ storeId, storeName, primaryColor = "#e11d4
           </p>
           <div className="pt-2">
             <Button
-              onClick={() => setDialogOpen(true)}
+              onClick={openReviewDialog}
               size="sm"
               style={{ backgroundColor: primaryColor, color: "#fff" }}
               className="gap-1.5 font-semibold text-xs h-9"
@@ -239,8 +301,8 @@ export function StoreReviewsSection({ storeId, storeName, primaryColor = "#e11d4
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" style={{ backgroundColor: primaryColor, color: "#fff" }}>
-                Publicar Avaliação
+              <Button type="submit" disabled={submitting} style={{ backgroundColor: primaryColor, color: "#fff" }}>
+                {submitting ? "Publicando..." : "Publicar Avaliação"}
               </Button>
             </div>
           </form>
