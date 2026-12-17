@@ -34,8 +34,11 @@ export function PaymentSettingsTab({ storeId, storeName = "sua loja" }: PaymentS
   const [working, setWorking] = useState(false);
   const [status, setStatus] = useState<ConnectionStatus | null>(null);
   const [infinitePayHandle, setInfinitePayHandle] = useState("");
+  const [savedInfinitePayHandle, setSavedInfinitePayHandle] = useState("");
   const [infinitePayConnected, setInfinitePayConnected] = useState(false);
   const [activeProvider, setActiveProvider] = useState<ActiveProvider>(null);
+  const normalizedInfinitePayInput = infinitePayHandle.trim().replace(/^\$/, "");
+  const infinitePayChanged = !infinitePayConnected || normalizedInfinitePayInput !== savedInfinitePayHandle;
 
   async function loadStatus(showToast = false) {
     setLoading(true);
@@ -54,7 +57,9 @@ export function PaymentSettingsTab({ storeId, storeName = "sua loja" }: PaymentS
       if (!infinitePayResponse.ok) throw new Error(infinitePayResult.error || "Não foi possível consultar a InfinitePay.");
       if (!providerResponse.ok) throw new Error(providerResult.error || "Não foi possível consultar a forma ativa no checkout.");
       setStatus(mpResult);
-      setInfinitePayHandle(infinitePayResult.handle || "");
+      const loadedHandle = infinitePayResult.handle || "";
+      setInfinitePayHandle(loadedHandle);
+      setSavedInfinitePayHandle(loadedHandle);
       setInfinitePayConnected(Boolean(infinitePayResult.connected));
       setActiveProvider(providerResult.activeProvider || null);
       if (showToast) toast.success("Status das integrações atualizado.");
@@ -127,6 +132,13 @@ export function PaymentSettingsTab({ storeId, storeName = "sua loja" }: PaymentS
   }
 
   async function saveInfinitePay() {
+    if (
+      infinitePayConnected &&
+      normalizedInfinitePayInput !== savedInfinitePayHandle &&
+      !confirm("Alterar a InfiniteTag substituirá os links de pagamento pendentes pela nova conta. Deseja continuar?")
+    ) {
+      return;
+    }
     setWorking(true);
     try {
       const token = await sessionToken();
@@ -137,7 +149,9 @@ export function PaymentSettingsTab({ storeId, storeName = "sua loja" }: PaymentS
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Não foi possível conectar a InfinitePay.");
-      setInfinitePayHandle(result.handle || "");
+      const savedHandle = result.handle || "";
+      setInfinitePayHandle(savedHandle);
+      setSavedInfinitePayHandle(savedHandle);
       setInfinitePayConnected(true);
       toast.success("InfinitePay conectada a esta loja.");
     } catch (error) {
@@ -160,7 +174,9 @@ export function PaymentSettingsTab({ storeId, storeName = "sua loja" }: PaymentS
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Não foi possível desconectar a InfinitePay.");
       setInfinitePayHandle("");
+      setSavedInfinitePayHandle("");
       setInfinitePayConnected(false);
+      setActiveProvider(result.activeProvider ?? null);
       toast.success("InfinitePay desconectada.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível desconectar a InfinitePay.");
@@ -188,7 +204,7 @@ export function PaymentSettingsTab({ storeId, storeName = "sua loja" }: PaymentS
       {loading ? (
         <Card className="border-border/40 p-8 text-center">
           <Loader2 className="mx-auto size-6 animate-spin text-primary" />
-          <p className="mt-2 text-xs text-muted-foreground">Verificando conexão com o Mercado Pago...</p>
+          <p className="mt-2 text-xs text-muted-foreground">Verificando integrações de pagamento...</p>
         </Card>
       ) : (
         <>
@@ -312,7 +328,7 @@ export function PaymentSettingsTab({ storeId, storeName = "sua loja" }: PaymentS
               <p className="text-[11px] text-muted-foreground">Ative antes o Checkout Integrado na sua conta InfinitePay.</p>
             </div>
             <div className="flex flex-wrap gap-2 border-t pt-4">
-              <Button onClick={saveInfinitePay} disabled={working || !infinitePayHandle.trim()} className="gap-2 text-xs font-semibold">
+              <Button onClick={saveInfinitePay} disabled={working || !normalizedInfinitePayInput || (infinitePayConnected && !infinitePayChanged)} className="gap-2 text-xs font-semibold">
                 {working ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
                 {infinitePayConnected ? "Salvar InfiniteTag" : "Conectar InfinitePay"}
               </Button>

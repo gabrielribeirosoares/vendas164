@@ -2,7 +2,7 @@ import { getColorVariants } from "@/lib/productVariants";
 import { lazy, Suspense, type CSSProperties, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, Link, useNavigate, Outlet, useMatchRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookmarkCheck, Check, Coins, Copy, Package, Search, Sparkles, Store as StoreIcon, X, ShoppingCart, LayoutGrid, List, ListFilter, ChevronDown, ChevronUp, Loader2 } from "lucide-react";
+import { BookmarkCheck, Check, Coins, Copy, Package, Search, ShoppingBag, Sparkles, Store as StoreIcon, X, ShoppingCart, LayoutGrid, List, ListFilter, ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { createServerFn } from "@tanstack/react-start";
 import { AppHeader } from "@/components/AppHeader";
@@ -33,6 +33,7 @@ import { getProductCardImageUrl, getStoreBrandImageUrl } from "@/lib/imageUrls";
 import { getSubdomain, getStoreFullUrl, getProductUrl, withStorePreviewVersion } from "@/lib/subdomain";
 
 const LoyaltyClub = lazy(() => import("@/components/loyalty/LoyaltyClub").then(m => ({ default: m.LoyaltyClub })));
+const StoreOrdersTab = lazy(() => import("@/components/store/StoreOrdersTab").then(m => ({ default: m.StoreOrdersTab })));
 
 type CatalogPage = {
   products: Tables<"products">[];
@@ -150,11 +151,14 @@ export const Route = createFileRoute("/loja/$slug")({
 
 function StorePage() {
   const matchRoute = useMatchRoute();
-  const isProductPage = matchRoute({ to: "/loja/$slug/$itemSlug", fuzzy: true });
+  const isChildRoute = Boolean(
+    matchRoute({ to: "/loja/$slug/pagar", fuzzy: true }) ||
+    matchRoute({ to: "/loja/$slug/$itemSlug", fuzzy: true })
+  );
 
   return (
     <ErrorBoundary>
-      {isProductPage ? <Outlet /> : <StoreView />}
+      {isChildRoute ? <Outlet /> : <StoreView />}
     </ErrorBoundary>
   );
 }
@@ -183,11 +187,18 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
   const coinsTriggerRef = useRef<HTMLButtonElement>(null);
   const [storeSection, setStoreSection] = useState("catalog");
   useEffect(() => {
-    setStoreSection(window.location.hash === "#clube-de-coins" ? "coins" : "catalog");
+    const syncFromHash = () => {
+      if (window.location.hash === "#clube-de-coins") setStoreSection("coins");
+      else if (window.location.hash === "#meus-pedidos") setStoreSection("orders");
+      else setStoreSection("catalog");
+    };
+    syncFromHash();
+    window.addEventListener("hashchange", syncFromHash);
+    return () => window.removeEventListener("hashchange", syncFromHash);
   }, [slug]);
   function changeStoreSection(section: string) {
     setStoreSection(section);
-    const hash = section === "coins" ? "#clube-de-coins" : "";
+    const hash = section === "coins" ? "#clube-de-coins" : section === "orders" ? "#meus-pedidos" : "";
     window.history.replaceState(null, "", window.location.pathname + window.location.search + hash);
   }
 
@@ -226,6 +237,24 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
   });
 
   const store = data?.store;
+
+  const { data: pendingOrdersCount = 0 } = useQuery({
+    queryKey: ["store-pending-orders-count", user?.id, store?.id],
+    enabled: !!user && !!store?.id,
+    staleTime: 60 * 1000,
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from("orders")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user!.id)
+        .eq("store_id", store!.id)
+        .neq("payment_status", "cancelado")
+        .neq("delivery_status", "cancelado")
+        .neq("delivery_status", "entregue");
+      if (error) return 0;
+      return count ?? 0;
+    },
+  });
 
   const {
     data: catalog,
@@ -402,6 +431,7 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
     cart.addItem({
       productId: p.id,
       storeId: p.store_id,
+      storeSlug: store?.slug || slug,
       storeName: store?.name,
       quantity: 1,
       selectedInstallment: 1,
@@ -550,13 +580,13 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
   return (
     <div className="min-h-screen pb-16">
       <AppHeader store={store} />
-      {getStoreBanner(store.id) && (
+      {getStoreBanner(store.id, (store as any).banner_text) && (
         <div 
           className="w-full text-white text-xs sm:text-sm font-semibold py-2.5 px-4 text-center flex items-center justify-center gap-2 shadow-sm"
           style={{ backgroundColor: themeColor, color: themeTextColor }}
         >
           <Sparkles className="size-4 shrink-0 animate-pulse text-amber-300" />
-          <span>{getStoreBanner(store.id)}</span>
+          <span>{getStoreBanner(store.id, (store as any).banner_text)}</span>
           <Sparkles className="size-4 shrink-0 animate-pulse text-amber-300" />
         </div>
       )}
@@ -629,10 +659,32 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
             changeStoreSection("coins");
             requestAnimationFrame(() => coinsTriggerRef.current?.focus({ preventScroll: true }));
           }} />}
-          <TabsList aria-label="Navegação da loja" className="grid h-auto w-full grid-cols-2 gap-1 bg-muted/30 p-1">
+          <TabsList aria-label="Navegação da loja" className="grid h-auto w-full grid-cols-3 gap-1 bg-muted/30 p-1">
             <TabsTrigger value="catalog" className="min-h-11 gap-2 px-3 py-3 text-sm"><Package className="size-4" />Produtos</TabsTrigger>
+            <TabsTrigger value="orders" className="min-h-11 gap-2 px-3 py-3 text-sm font-semibold">
+              <ShoppingBag className="size-4 text-primary" />
+              <span>Meus Pedidos</span>
+              {pendingOrdersCount > 0 && (
+                <Badge variant="secondary" className="ml-0.5 h-5 min-w-5 px-1.5 text-[11px] font-bold">
+                  {pendingOrdersCount}
+                </Badge>
+              )}
+            </TabsTrigger>
             <TabsTrigger ref={coinsTriggerRef} value="coins" className="min-h-11 gap-2 px-3 py-3 text-sm font-semibold"><Coins className="size-4 text-primary" />Clube de Coins</TabsTrigger>
           </TabsList>
+          <TabsContent value="orders" className="mt-5">
+            {user ? (
+              <Suspense fallback={<p role="status">Carregando seus pedidos...</p>}>
+                <StoreOrdersTab key={store.id} store={store} onOpenCatalog={() => changeStoreSection("catalog")} />
+              </Suspense>
+            ) : (
+              <Card><CardContent className="space-y-3 p-5">
+                <h2 className="text-lg font-semibold">Meus Pedidos na {store.name}</h2>
+                <p className="text-sm text-muted-foreground">Entre na sua conta para acompanhar sinais, saldos e pagamentos desta loja.</p>
+                <Button onClick={() => navigate({ to: "/auth", search: { loja: store.id, next: `/loja/${slug}#meus-pedidos` } })}>Entrar para ver meus pedidos</Button>
+              </CardContent></Card>
+            )}
+          </TabsContent>
           <TabsContent value="coins" className="mt-5">
             {user ? (
               <Suspense fallback={<p role="status">Carregando Clube de Coins...</p>}>
@@ -895,7 +947,7 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
                     <div className="space-y-2.5">
                       {brandProducts.map((p) => {
                         const signal = getProductSignalAmount(p);
-                        const customBadge = getProductBadge(p.id);
+                        const customBadge = getProductBadge(p.id, (p as any).custom_badge);
                         return (
                           <a
                             key={p.id}
@@ -955,7 +1007,7 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
 
                                   <div className="flex items-center gap-2 pt-0.5 flex-wrap text-xs">
                                     <Badge variant={p.is_open ? "secondary" : "outline"} className="text-[10px] px-1.5 py-0">
-                                      {formatStockRemaining(p, store.id)}
+                                      {formatStockRemaining(p, store.id, (store as any).stock_display_threshold)}
                                     </Badge>
 
                                     {signal.isSemSinal ? (
@@ -1015,7 +1067,8 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
                           product={p}
                           storeSlug={slug || "loja"}
                           primaryColor={store.primary_color}
-                          customBadge={getProductBadge(p.id)}
+                          customBadge={getProductBadge(p.id, (p as any).custom_badge)}
+                          stockDisplayThreshold={(store as any).stock_display_threshold}
                           onAdd={handleQuickAdd}
                         />
                       ))}

@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
+import { reconcileActiveProviderAfterDisconnect } from "@/lib/infinitePay.server";
 
 export function gatewayAdmin() {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -177,12 +178,14 @@ export async function finishMercadoPagoConnection(callbackUrl: string, origin: s
 }
 
 export async function disconnectMercadoPago(storeId: string) {
-  const { error } = await gatewayAdmin().from("mercadopago_connections" as never).update({
+  const admin = gatewayAdmin();
+  const { error } = await admin.from("mercadopago_connections" as never).update({
     encrypted_tokens: null, access_token: null, refresh_token: null, public_key: null,
     is_active: false, oauth_state_hash: null, oauth_code_verifier: null,
     oauth_expires_at: null, refresh_lock_until: null, updated_at: new Date().toISOString(),
   } as never).eq("store_id", storeId);
   if (error) throw new Error("Não foi possível desconectar o Mercado Pago.");
+  return reconcileActiveProviderAfterDisconnect(admin, storeId, "mercadopago");
 }
 
 export async function getMercadoPagoAccessToken(storeId: string) {

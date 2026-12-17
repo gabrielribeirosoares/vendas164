@@ -10,7 +10,10 @@ export const ZERO51_GARAGE_STORE_ID = "b2d3e709-3d0c-4dc1-be97-6c92b961f210";
  * A quantidade numérica só aparece quando o estoque estiver estritamente abaixo do limite (< threshold).
  * Para a loja Zero51 garage (b2d3e709-3d0c-4dc1-be97-6c92b961f210), o padrão é 5.
  */
-export function getStoreStockDisplayThreshold(storeId?: string | null): number | null {
+export function getStoreStockDisplayThreshold(storeId?: string | null, dbThreshold?: number | null): number | null {
+  if (typeof dbThreshold === "number" && Number.isFinite(dbThreshold) && dbThreshold > 0) {
+    return dbThreshold;
+  }
   if (!storeId) return null;
 
   // Zero51 garage tem regra mandatória padrão de 5 unidades
@@ -83,7 +86,8 @@ export function formatStockRemaining(
     is_open?: boolean;
     store_id?: string | null;
   } | null,
-  storeId?: string | null
+  storeId?: string | null,
+  dbThreshold?: number | null,
 ): string {
   if (!product) return "";
   if (product.is_open === false) return "Fechada";
@@ -92,7 +96,7 @@ export function formatStockRemaining(
   if (stock <= 0) return "Esgotado";
 
   const effectiveStoreId = storeId || product.store_id;
-  const threshold = getStoreStockDisplayThreshold(effectiveStoreId);
+  const threshold = getStoreStockDisplayThreshold(effectiveStoreId, dbThreshold);
 
   // Se houver limite configurado e o estoque for >= threshold, oculta a quantidade exata
   if (threshold !== null && threshold > 0 && stock >= threshold) {
@@ -105,11 +109,14 @@ export function formatStockRemaining(
 /**
  * Retorna as informações formatadas para o rodapé do card da vitrine da loja:
  */
-export function formatStoreProductCardStock(product?: {
-  stock?: number | null;
-  is_open?: boolean;
-  store_id?: string | null;
-} | null): { text: string; isScarce: boolean; isAvailable: boolean } {
+export function formatStoreProductCardStock(
+  product?: {
+    stock?: number | null;
+    is_open?: boolean;
+    store_id?: string | null;
+  } | null,
+  dbThreshold?: number | null,
+): { text: string; isScarce: boolean; isAvailable: boolean } {
   if (!product) {
     return { text: "", isScarce: false, isAvailable: false };
   }
@@ -123,7 +130,7 @@ export function formatStoreProductCardStock(product?: {
     return { text: "Indisponível — consulte a fila", isScarce: false, isAvailable: false };
   }
 
-  const threshold = getStoreStockDisplayThreshold(product.store_id);
+  const threshold = getStoreStockDisplayThreshold(product.store_id, dbThreshold);
 
   // Se houver limite configurado e o estoque for >= threshold, oculta a quantidade exata
   if (threshold !== null && threshold > 0 && stock >= threshold) {

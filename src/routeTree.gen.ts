@@ -33,6 +33,7 @@ import { Route as ApiMercadopagoWebhookRouteImport } from './routes/api/mercadop
 import { Route as ApiPaymentProviderSettingsRouteImport } from './routes/api/payment-provider/settings'
 import { Route as ApiRemindersSignalsRouteImport } from './routes/api/reminders/signals'
 import { Route as LojaSlugItemSlugRouteImport } from './routes/loja.$slug.$itemSlug'
+import { Route as LojaSlugPagarRouteImport } from './routes/loja.$slug.pagar'
 import { Route as ApiBlingOauthCallbackRouteImport } from './routes/api/bling/oauth/callback'
 import { Route as ApiMercadopagoOauthCallbackRouteImport } from './routes/api/mercadopago/oauth/callback'
 import { Route as ApiMercadopagoOauthDisconnectRouteImport } from './routes/api/mercadopago/oauth/disconnect'
@@ -164,6 +165,11 @@ const LojaSlugItemSlugRoute = LojaSlugItemSlugRouteImport.update({
   path: '/$itemSlug',
   getParentRoute: () => LojaSlugRoute,
 } as any)
+const LojaSlugPagarRoute = LojaSlugPagarRouteImport.update({
+  id: '/pagar',
+  path: '/pagar',
+  getParentRoute: () => LojaSlugRoute,
+} as any)
 const ApiBlingOauthCallbackRoute = ApiBlingOauthCallbackRouteImport.update({
   id: '/api/bling/oauth/callback',
   path: '/api/bling/oauth/callback',
@@ -218,6 +224,7 @@ export interface FileRoutesByFullPath {
   '/api/payment-provider/settings': typeof ApiPaymentProviderSettingsRoute
   '/api/reminders/signals': typeof ApiRemindersSignalsRoute
   '/loja/$slug/$itemSlug': typeof LojaSlugItemSlugRoute
+  '/loja/$slug/pagar': typeof LojaSlugPagarRoute
   '/api/bling/oauth/callback': typeof ApiBlingOauthCallbackRoute
   '/api/mercadopago/oauth/callback': typeof ApiMercadopagoOauthCallbackRoute
   '/api/mercadopago/oauth/disconnect': typeof ApiMercadopagoOauthDisconnectRoute
@@ -248,6 +255,7 @@ export interface FileRoutesByTo {
   '/api/payment-provider/settings': typeof ApiPaymentProviderSettingsRoute
   '/api/reminders/signals': typeof ApiRemindersSignalsRoute
   '/loja/$slug/$itemSlug': typeof LojaSlugItemSlugRoute
+  '/loja/$slug/pagar': typeof LojaSlugPagarRoute
   '/api/bling/oauth/callback': typeof ApiBlingOauthCallbackRoute
   '/api/mercadopago/oauth/callback': typeof ApiMercadopagoOauthCallbackRoute
   '/api/mercadopago/oauth/disconnect': typeof ApiMercadopagoOauthDisconnectRoute
@@ -280,6 +288,7 @@ export interface FileRoutesById {
   '/api/payment-provider/settings': typeof ApiPaymentProviderSettingsRoute
   '/api/reminders/signals': typeof ApiRemindersSignalsRoute
   '/loja/$slug/$itemSlug': typeof LojaSlugItemSlugRoute
+  '/loja/$slug/pagar': typeof LojaSlugPagarRoute
   '/api/bling/oauth/callback': typeof ApiBlingOauthCallbackRoute
   '/api/mercadopago/oauth/callback': typeof ApiMercadopagoOauthCallbackRoute
   '/api/mercadopago/oauth/disconnect': typeof ApiMercadopagoOauthDisconnectRoute
@@ -312,6 +321,7 @@ export interface FileRouteTypes {
     | '/api/payment-provider/settings'
     | '/api/reminders/signals'
     | '/loja/$slug/$itemSlug'
+    | '/loja/$slug/pagar'
     | '/api/bling/oauth/callback'
     | '/api/mercadopago/oauth/callback'
     | '/api/mercadopago/oauth/disconnect'
@@ -342,6 +352,7 @@ export interface FileRouteTypes {
     | '/api/payment-provider/settings'
     | '/api/reminders/signals'
     | '/loja/$slug/$itemSlug'
+    | '/loja/$slug/pagar'
     | '/api/bling/oauth/callback'
     | '/api/mercadopago/oauth/callback'
     | '/api/mercadopago/oauth/disconnect'
@@ -373,6 +384,7 @@ export interface FileRouteTypes {
     | '/api/payment-provider/settings'
     | '/api/reminders/signals'
     | '/loja/$slug/$itemSlug'
+    | '/loja/$slug/pagar'
     | '/api/bling/oauth/callback'
     | '/api/mercadopago/oauth/callback'
     | '/api/mercadopago/oauth/disconnect'
@@ -579,6 +591,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LojaSlugItemSlugRouteImport
       parentRoute: typeof LojaSlugRoute
     }
+    '/loja/$slug/pagar': {
+      id: '/loja/$slug/pagar'
+      path: '/pagar'
+      fullPath: '/loja/$slug/pagar'
+      preLoaderRoute: typeof LojaSlugPagarRouteImport
+      parentRoute: typeof LojaSlugRoute
+    }
     '/api/bling/oauth/callback': {
       id: '/api/bling/oauth/callback'
       path: '/api/bling/oauth/callback'
@@ -632,10 +651,12 @@ const AuthenticatedRouteRouteWithChildren =
 
 interface LojaSlugRouteChildren {
   LojaSlugItemSlugRoute: typeof LojaSlugItemSlugRoute
+  LojaSlugPagarRoute: typeof LojaSlugPagarRoute
 }
 
 const LojaSlugRouteChildren: LojaSlugRouteChildren = {
   LojaSlugItemSlugRoute: LojaSlugItemSlugRoute,
+  LojaSlugPagarRoute: LojaSlugPagarRoute,
 }
 
 const LojaSlugRouteWithChildren = LojaSlugRoute._addFileChildren(

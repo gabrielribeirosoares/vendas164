@@ -35,7 +35,7 @@ export const Route = createFileRoute("/api/mercadopago/create-payment")({
 
           const [{ data: orders, error: orderError }, { data: store, error: storeError }] = await Promise.all([
             admin.from("orders").select("id, store_id, user_id, total_price, down_payment, signal_amount, payment_status, installment_count, products(model, max_installments)").in("id", orderIds),
-            admin.from("stores").select("id, name").eq("id", storeId).maybeSingle(),
+            admin.from("stores").select("id, name, slug").eq("id", storeId).maybeSingle(),
           ]);
           if (orderError || storeError) throw orderError || storeError;
           if (!store || !orders || orders.length !== orderIds.length || orders.some((o) => o.store_id !== storeId || o.user_id !== user.id)) {
@@ -131,7 +131,9 @@ export const Route = createFileRoute("/api/mercadopago/create-payment")({
             return errorResponse("A URL de retorno do pagamento precisa usar HTTPS.", 503);
           }
           const mercadoPagoReturnUrl = (status: string) => {
-            const url = new URL("/painel", appUrl.origin);
+            const path = store.slug ? `/loja/${encodeURIComponent(store.slug)}/pagar` : "/painel";
+            const url = new URL(path, appUrl.origin);
+            if (store.slug) url.searchParams.set("pedidos", orderIds.join(","));
             url.searchParams.set("status", status);
             url.searchParams.set("payment_attempt_id", paymentAttempt.id);
             return url.toString();
@@ -162,7 +164,7 @@ export const Route = createFileRoute("/api/mercadopago/create-payment")({
                   statement_descriptor: store.name.replace(/[^A-Za-z0-9 ]/g, "").trim().slice(0, 16) || "VENDAS164",
                 }),
               });
-          const result = await response.json();
+          const result = await response.json().catch(() => ({}));
           if (!response.ok) {
             await admin.from("gateway_payment_attempts" as never)
               .update({ status: "failed", updated_at: new Date().toISOString() } as never).eq("id", paymentAttempt.id);

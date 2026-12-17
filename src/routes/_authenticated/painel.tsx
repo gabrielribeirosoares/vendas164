@@ -1,8 +1,8 @@
 import { summarizeReservation } from "@/lib/reservationSummary";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookmarkCheck, Car, CheckCircle2, CheckSquare, Copy, CreditCard, ExternalLink, Layers, Loader2, MessageCircle, Package, Search, Sparkles, Store as StoreIcon, Truck, User, Wallet } from "lucide-react";
+import { BookmarkCheck, Car, CheckCircle2, CheckSquare, Copy, CreditCard, ExternalLink, Layers, Loader2, MessageCircle, Package, Search, Sparkles, Store as StoreIcon, Truck, User, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/AppHeader";
 import { getStoreBrandImageUrl } from "@/lib/imageUrls";
@@ -39,6 +39,7 @@ import { brl, getProductSignalAmount, isOrderProntaEntrega, whatsappLink } from 
 import { formatStockRemaining } from "@/lib/stock";
 import { useSession } from "@/lib/session";
 import { getStoreFullUrl, redirectToMainIfOnSubdomain } from "@/lib/subdomain";
+import { getOrderPaymentInfo } from "@/lib/orderPayment";
 
 export const Route = createFileRoute("/_authenticated/painel")({
   head: () => ({
@@ -67,10 +68,14 @@ function CustomerDashboard() {
 
 function CustomerDashboardContent() {
   const { user, loading: sessionLoading } = useSession();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [phonePromptOpen, setPhonePromptOpen] = useState(false);
   const [garageSearchQuery, setGarageSearchQuery] = useState("");
+  const [ordersSearchQuery, setOrdersSearchQuery] = useState("");
+  const [ordersStoreFilter, setOrdersStoreFilter] = useState<string>("all");
+  const [ordersStatusFilter, setOrdersStatusFilter] = useState<"all" | "payable" | "sinal_pago" | "quitado">("all");
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [pixModalData, setPixModalData] = useState<{
     open: boolean;
@@ -107,6 +112,18 @@ function CustomerDashboardContent() {
     const url = new URL(window.location.href);
     const mpStatus = url.searchParams.get("status") || url.searchParams.get("collection_status");
     const attemptId = url.searchParams.get("payment_attempt_id");
+    const ipStatus = url.searchParams.get("infinitepay");
+
+    if (ipStatus) {
+      if (ipStatus === "confirmed") {
+        toast.success("Pagamento confirmado pela InfinitePay!");
+        queryClient.invalidateQueries({ queryKey: ["my-orders"] });
+      } else if (ipStatus === "pending") {
+        toast.info("Pagamento em verificação pela InfinitePay. Atualize em instantes para conferir o status.");
+      }
+      url.searchParams.delete("infinitepay");
+      window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+    }
 
     if (mpStatus) {
       if (attemptId && /^[0-9a-f-]{36}$/i.test(attemptId)) {
@@ -354,6 +371,40 @@ function CustomerDashboardContent() {
   const groupedPendingOrders = useMemo(() => {
     return pendingOrders.map(o => ({ order: o, quantity: 1 }));
   }, [pendingOrders]);
+
+  const availableOrderStores = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const o of pendingOrders) {
+      if (o.store_id && o.stores?.name && !map.has(o.store_id)) {
+        map.set(o.store_id, o.stores.name);
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [pendingOrders]);
+
+  const filteredPendingOrders = useMemo(() => {
+    const q = ordersSearchQuery.trim().toLowerCase();
+    const cleanQ = q.replace(/^#/, "");
+    return groupedPendingOrders.filter(({ order, quantity }) => {
+      if (ordersStoreFilter !== "all" && order.store_id !== ordersStoreFilter) return false;
+      if (ordersStatusFilter === "payable" && !getOrderPaymentInfo(order, quantity).isPayable) return false;
+      if (ordersStatusFilter === "sinal_pago" && order.payment_status !== "sinal_pago") return false;
+      if (ordersStatusFilter === "quitado" && order.payment_status !== "quitado") return false;
+      if (!q) return true;
+      const model = (order.products?.model || "").toLowerCase();
+      const brand = (order.products?.brand || "").toLowerCase();
+      const variant = (order.variant_name || "").toLowerCase();
+      const storeName = (order.stores?.name || "").toLowerCase();
+      const orderId = (order.id || "").toLowerCase();
+      return (
+        model.includes(q) ||
+        brand.includes(q) ||
+        variant.includes(q) ||
+        storeName.includes(q) ||
+        (cleanQ.length > 0 && orderId.includes(cleanQ))
+      );
+    });
+  }, [groupedPendingOrders, ordersSearchQuery, ordersStoreFilter, ordersStatusFilter]);
   const deliveredOrders = activeGarage;
 
   const filteredDeliveredOrders = useMemo(() => {
@@ -395,44 +446,7 @@ function CustomerDashboardContent() {
   const total = financial.total;
   const paid = financial.received;
 
-  // Informações de pagamento de cada pedido pendente
-  const getOrderPaymentInfo = (o: any, qty: number = 1) => {
-    const isAguardando = o.payment_status === "aguardando_sinal";
-    let amount = 0;
-    let type: "sinal" | "saldo" = "saldo";
-
-    if (isAguardando) {
-      const signalInfo = getProductSignalAmount(o.products, qty);
-      amount = signalInfo.amount;
-      type = "sinal";
-    } else if (Number(o.remaining_balance || 0) > 0) {
-      amount = Number(o.remaining_balance) * qty;
-      type = "saldo";
-    } else {
-      amount = Number(o.total_price || 0) * qty;
-      type = "saldo";
-    }
-
-    const isGuestPayload = (key?: string | null) =>
-      !key || key.startsWith("GUEST:") || key.startsWith("{");
-    const rawOrderPix = !isGuestPayload(o.pix_key) ? o.pix_key : null;
-    const pixKey = rawOrderPix || o.stores?.pix_key || "";
-
-    const productName = `${o.products?.brand || ""} ${o.products?.model || ""}`.trim() || "Miniatura";
-    const isPayable =
-      o.payment_status !== "quitado" &&
-      o.payment_status !== "cancelado" &&
-      o.delivery_status !== "cancelado" &&
-      amount > 0;
-
-    return {
-      amount,
-      type,
-      pixKey,
-      productName,
-      isPayable,
-    };
-  };
+  // Informações de pagamento compartilhadas via src/lib/orderPayment.ts
 
   const handleToggleOrderSelection = (order: any, _qty: number = 1) => {
     const isSelected = selectedOrderIds.includes(order.id);
@@ -500,6 +514,7 @@ function CustomerDashboardContent() {
     return {
       count: selectedList.length,
       storeName,
+      storeSlug: store?.slug || null,
       storePhone,
       pixKey,
       totalAmount,
@@ -531,6 +546,15 @@ function CustomerDashboardContent() {
 
   const handlePaySelectedOrders = () => {
     if (!selectedOrdersData) return;
+
+    if (selectedOrdersData.storeSlug) {
+      navigate({
+        to: "/loja/$slug/pagar",
+        params: { slug: selectedOrdersData.storeSlug },
+        search: { pedidos: selectedOrderIds.join(",") },
+      });
+      return;
+    }
 
     const selectedList = pendingOrders.filter(o => selectedOrderIds.includes(o.id));
     const maxInstallments = selectedList.length > 0
@@ -723,6 +747,79 @@ function CustomerDashboardContent() {
           </TabsList>
 
           <TabsContent value="reservas" className="mt-5 space-y-3 overflow-x-hidden">
+            {groupedPendingOrders.length > 0 && (
+              <div className="space-y-2.5 rounded-xl border border-border/30 bg-card/40 p-3">
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                  <Input
+                    value={ordersSearchQuery}
+                    onChange={(e) => setOrdersSearchQuery(e.target.value)}
+                    placeholder="Buscar reserva por modelo, marca ou loja..."
+                    className="h-9 bg-background/60 pl-9 pr-8 text-xs sm:text-sm"
+                  />
+                  {ordersSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setOrdersSearchQuery("")}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      aria-label="Limpar busca"
+                    >
+                      <X className="size-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "all", label: "Todas" },
+                      { id: "payable", label: "Pendentes de pagamento" },
+                      { id: "sinal_pago", label: "Sinal pago" },
+                      { id: "quitado", label: "Quitados" },
+                    ] as const
+                  ).map((opt) => (
+                    <Button
+                      key={opt.id}
+                      type="button"
+                      size="sm"
+                      variant={ordersStatusFilter === opt.id ? "default" : "outline"}
+                      className="h-7 rounded-full px-3 text-xs"
+                      onClick={() => setOrdersStatusFilter(opt.id)}
+                    >
+                      {opt.label}
+                    </Button>
+                  ))}
+                </div>
+
+                {availableOrderStores.length >= 2 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className="text-[11px] font-medium text-muted-foreground mr-1">Loja:</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={ordersStoreFilter === "all" ? "secondary" : "ghost"}
+                      className="h-6 rounded-full px-2.5 text-[11px]"
+                      onClick={() => setOrdersStoreFilter("all")}
+                    >
+                      Todas
+                    </Button>
+                    {availableOrderStores.map((st) => (
+                      <Button
+                        key={st.id}
+                        type="button"
+                        size="sm"
+                        variant={ordersStoreFilter === st.id ? "secondary" : "ghost"}
+                        className="h-6 rounded-full px-2.5 text-[11px]"
+                        onClick={() => setOrdersStoreFilter(st.id)}
+                      >
+                        {st.name}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             {storesWithMultiplePayable.length > 0 && selectedOrderIds.length === 0 && (
               <div className="p-3.5 bg-primary/5 border border-primary/20 rounded-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs mb-1">
                 <div className="flex items-center gap-2.5 text-foreground">
@@ -752,7 +849,7 @@ function CustomerDashboardContent() {
               </div>
             )}
 
-            {groupedPendingOrders.map(({ order: o, quantity: qty }) => {
+            {filteredPendingOrders.map(({ order: o, quantity: qty }) => {
               const payInfo = getOrderPaymentInfo(o, qty);
               const isSelected = selectedOrderIds.includes(o.id);
 
@@ -997,6 +1094,15 @@ function CustomerDashboardContent() {
                             size="sm"
                             className="h-8 px-3 text-[11px] font-semibold gap-1.5"
                             onClick={() => {
+                              const storeSlug = o.stores?.slug;
+                              if (storeSlug) {
+                                navigate({
+                                  to: "/loja/$slug/pagar",
+                                  params: { slug: storeSlug },
+                                  search: { pedidos: o.id },
+                                });
+                                return;
+                              }
                               setCheckoutModalData({
                                 open: true,
                                 storeId: o.store_id || (o.stores as any)?.id || "",
@@ -1070,6 +1176,28 @@ function CustomerDashboardContent() {
                 description="Suas próximas reservas aparecerão aqui com valores, prazos e atualizações de entrega."
               />
             )}
+            {groupedPendingOrders.length > 0 && filteredPendingOrders.length === 0 && (
+              <InterfaceState
+                compact
+                icon={Search}
+                title="Nenhuma reserva encontrada com esses filtros"
+                description="Ajuste a busca, loja ou situação para ver suas outras reservas."
+                action={
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setOrdersSearchQuery("");
+                      setOrdersStoreFilter("all");
+                      setOrdersStatusFilter("all");
+                    }}
+                  >
+                    Limpar filtros
+                  </Button>
+                }
+              />
+            )}
+
             {ordersQuery.isError && (
               <InterfaceState
                 compact

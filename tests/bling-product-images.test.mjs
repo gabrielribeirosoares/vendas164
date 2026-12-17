@@ -32,3 +32,17 @@ test("Bling import prefers the original external product image", async () => {
   assert.match(dialog, /uploadReplacement/);
   assert.match(dialog, /saveReplacementUrl/);
 });
+
+test("Bling import clears deposit deadline fields for pronta entrega and syncs active tab mode", async () => {
+  const [dialog, productManager] = await Promise.all([
+    readFile(new URL("../src/components/vendedor/BlingIntegrationDialog.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/vendedor/ProductManager.tsx", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(dialog, /payment_deadline_hours:\s*isPreVenda \? 24 : 0/);
+  assert.match(dialog, /payment_deadline_date:\s*null/);
+  assert.match(dialog, /down_payment_amount:\s*null/);
+  assert.match(dialog, /release_date:\s*isPreVenda/);
+  assert.match(dialog, /saveProductCategory\(insertedProduct\.id, "pronta_entrega"\)/);
+  assert.match(productManager, /defaultImportMode=\{mode === "pre_venda" \? "pre_venda" : "pronta_entrega"\}/);
+});

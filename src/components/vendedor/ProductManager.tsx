@@ -5,8 +5,9 @@ import { BookmarkCheck, CopyPlus, Zap, Sparkles, Clock } from "lucide-react";
 import { formatDeadlineHours, getProductInstallmentInfo, hasNoSignalRequirement, isProntaEntrega } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, Pencil, Plus, Search, Share2, Trash2, X, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+import { Loader2, MessageCircle, Pencil, Plus, Search, Share2, Trash2, X, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { toast } from "sonner";
+import { buildProductWhatsAppAnnouncement } from "@/lib/productAnnouncement";
 import { getProductBadge, saveProductBadge, saveProductCategory, PRESET_BADGES, getReadableTextColor } from "@/lib/storeCustomizations";
 import { BlingIntegrationDialog } from "@/components/vendedor/BlingIntegrationDialog";
 import { InterfaceState } from "@/components/InterfaceState";
@@ -235,6 +236,7 @@ export function ProductsTab({
     const hasSurcharge = maxInst > 1 && form.has_surcharge === "true";
     const instPrice = maxInst > 1 ? (hasSurcharge && form.installment_price ? Number(form.installment_price) : Number(form.price || 0)) : null;
 
+    const effectiveBadgeForDb = (form as any).badge || (isPronta ? "Pronta Entrega" : "");
     const payload: any = {
       store_id: store.id,
       product_kind: mode === "rodinhas" ? "rodinhas" : "miniatura",
@@ -243,6 +245,7 @@ export function ProductsTab({
       model: form.model.trim(),
       sku: form.sku?.trim() || null,
       observation: form.observation?.trim() || null,
+      custom_badge: effectiveBadgeForDb || null,
       scale: form.scale,
       price: Number(form.price || 0),
       cost_price: form.cost_price ? Number(form.cost_price) : null,
@@ -265,6 +268,12 @@ export function ProductsTab({
     };
 
     let { error } = await supabase.from("products").insert(payload);
+
+    if (error && (error.code === "PGRST204" || error.message?.includes("custom_badge") || (error as any).status === 400)) {
+      delete payload.custom_badge;
+      const retry = await supabase.from("products").insert(payload);
+      error = retry.error;
+    }
 
     // Fallbacks progressivos para lidar com colunas opcionais ausentes no banco
     if (error && (error.code === "PGRST204" || error.message?.includes("sku") || error.message?.includes("observation") || (error as any).status === 400)) {
@@ -1172,6 +1181,19 @@ export function ProductsTab({
                             <Button
                               variant="ghost"
                               size="sm"
+                              title="Copiar anúncio p/ WhatsApp"
+                              aria-label="Copiar anúncio para WhatsApp"
+                              onClick={() => {
+                                const text = buildProductWhatsAppAnnouncement(p, store.slug, store.name);
+                                navigator.clipboard.writeText(text);
+                                toast.success("Anúncio para WhatsApp copiado!");
+                              }}
+                            >
+                              <MessageCircle className="size-4 text-emerald-500" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
                               title="Copiar link"
                               onClick={() => {
                                 const fullUrl = `${getStoreFullUrl(store.slug).replace(/\/$/, '')}/${p.slug || p.id}`;
@@ -1413,6 +1435,7 @@ export function ProductsTab({
           storeName={store.name}
           open={blingOpen}
           onOpenChange={setBlingOpen}
+          defaultImportMode={mode === "pre_venda" ? "pre_venda" : "pronta_entrega"}
         />
       )}
     </>
@@ -1503,7 +1526,7 @@ function EditProductDialog({
         bulk_discount_price: (product as any).bulk_discount_price != null ? String((product as any).bulk_discount_price) : "",
         bulk_has_installment_surcharge: (product as any).bulk_has_installment_surcharge ? "true" : "false",
         bulk_installment_price: (product as any).bulk_installment_price != null ? String((product as any).bulk_installment_price) : "",
-        badge: getProductBadge(product.id),
+        badge: getProductBadge(product.id, (product as any).custom_badge),
       } as any);
       setIsCustomBrand(false);
     }
@@ -1543,6 +1566,8 @@ function EditProductDialog({
     const stockDelta = newStock - currentStock;
     const newInitial = Math.max(newStock, currentInitial + stockDelta);
 
+    const explicitBadgeForDb = (form as any).badge;
+    const effectiveBadgeForDb = explicitBadgeForDb !== undefined ? explicitBadgeForDb : (isPronta ? "Pronta Entrega" : "");
     const payload: any = {
       product_kind: (form as any).product_kind || "miniatura",
       ...(variants.length || getColorVariants(product).length ? { color_variants: variantsToJson(variants) } : {}),
@@ -1550,6 +1575,7 @@ function EditProductDialog({
       model: form.model.trim(),
       sku: form.sku?.trim() || null,
       observation: form.observation?.trim() || null,
+      custom_badge: effectiveBadgeForDb || null,
       scale: form.scale,
       price: Number(form.price || 0),
       cost_price: form.cost_price ? Number(form.cost_price) : null,
@@ -1576,6 +1602,13 @@ function EditProductDialog({
     if (payload.color_variants) update = update.eq("color_variants", JSON.stringify(product.color_variants || []));
     const result = await update.select("id").maybeSingle();
     let error = result.error;
+    if (error && (error.code === "PGRST204" || error.message?.includes("custom_badge"))) {
+      delete payload.custom_badge;
+      let retryUpdate = supabase.from("products").update(payload).eq("id", product.id);
+      if (payload.color_variants) retryUpdate = retryUpdate.eq("color_variants", JSON.stringify(product.color_variants || []));
+      const retryResult = await retryUpdate.select("id").maybeSingle();
+      error = retryResult.error;
+    }
     if (!error && !result.data) {
       setSaving(false);
       await queryClient.invalidateQueries();

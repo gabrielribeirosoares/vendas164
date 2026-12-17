@@ -1,9 +1,9 @@
 import { ProductVariantSelector } from "@/components/store/ProductVariantSelector";
 import { getColorVariants, getVariantPricingProduct } from "@/lib/productVariants";
-import { useState, useMemo } from "react";
+import { type CSSProperties, useEffect, useState, useMemo } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Clock, Package, Share2, ArrowLeft, Store as StoreIcon, CreditCard, ShoppingBag, Zap, Minus, Plus, Info, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, Clock, Package, Share2, ArrowLeft, Store as StoreIcon, CreditCard, ShoppingBag, Zap, Minus, Plus, Info, ChevronLeft, ChevronRight, ZoomIn } from "lucide-react";
 import { toast } from "sonner";
 import { createServerFn } from "@tanstack/react-start";
 import { AppHeader } from "@/components/AppHeader";
@@ -11,6 +11,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppFooter } from "@/components/AppFooter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/integrations/supabase/client";
@@ -20,7 +21,7 @@ import { useSession } from "@/lib/session";
 import { joinWaitlist, reservationErrorMessage } from "@/lib/reservations";
 import { useCartStore } from "@/lib/cart";
 import { getSubdomain, getStoreFullUrl } from "@/lib/subdomain";
-import { getReadableTextColor } from "@/lib/storeCustomizations";
+import { getProductBadge, getReadableTextColor } from "@/lib/storeCustomizations";
 import { BrandMiniaturesMarquee } from "@/components/store/BrandMiniaturesMarquee";
 import { getProductImageUrls } from "@/lib/imageUrls";
 
@@ -170,6 +171,7 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
   const [selectedInstallment, setSelectedInstallment] = useState<number>(1);
   const [reserving, setReserving] = useState<boolean>(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState<number>(0);
+  const [lightboxOpen, setLightboxOpen] = useState<boolean>(false);
   const cart = useCartStore();
 
   const { data: product, isLoading } = useQuery({
@@ -180,7 +182,7 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
       // Tenta buscar por slug primeiro.
       let query = supabase
         .from("products")
-        .select("*, stores!inner(id, owner_id, name, slug, primary_color, whatsapp_number, contact_email, contact_instagram)")
+        .select("*, stores!inner(id, owner_id, name, slug, primary_color, logo_url, favicon_url, whatsapp_number, contact_email, contact_instagram)")
         .eq("slug", itemSlug);
 
       if (slug) {
@@ -194,7 +196,7 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
          if (isUuid) {
            const { data: fallbackData } = await supabase
             .from("products")
-            .select("*, stores(id, owner_id, name, slug, primary_color, whatsapp_number, contact_email, contact_instagram)")
+            .select("*, stores(id, owner_id, name, slug, primary_color, logo_url, favicon_url, whatsapp_number, contact_email, contact_instagram)")
             .eq("id", itemSlug)
             .maybeSingle();
            data = fallbackData;
@@ -242,6 +244,17 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
   const themeTextColor = getReadableTextColor(themeColor);
   const images = useMemo(() => getProductImageUrls(selectedVariant?.image_url || product?.image_url), [selectedVariant?.image_url, product?.image_url]);
   const activeImage = images[selectedImageIndex] || images[0] || product?.image_url;
+  const customBadge = product ? getProductBadge(product.id, (product as any).custom_badge) : "";
+
+  useEffect(() => {
+    if (!lightboxOpen || images.length <= 1) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "ArrowLeft") setSelectedImageIndex((i) => Math.max(0, i - 1));
+      if (event.key === "ArrowRight") setSelectedImageIndex((i) => Math.min(images.length - 1, i + 1));
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightboxOpen, images.length]);
 
   // Cálculo de parcelamento e total com base no produto e quantidade selecionada
   const installmentOptions = getInstallmentOptions(pricingProduct, quantity);
@@ -272,6 +285,7 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
           variantName: selectedVariant?.name,
           pricingProduct: product,
           storeId: product.store_id,
+          storeSlug: product.stores?.slug || slug,
           storeName: product.stores?.name,
           quantity: quantity,
           selectedInstallment,
@@ -289,7 +303,12 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
           }
         });
       } catch (error) { return toast.error(reservationErrorMessage(error)); }
-      toast.success(quantity > 1 ? `${quantity} unidades adicionadas ao carrinho!` : "Unidade adicionada ao carrinho!");
+      toast.success(quantity > 1 ? `${quantity} unidades adicionadas ao carrinho!` : "Unidade adicionada ao carrinho!", {
+        action: {
+          label: "Ver carrinho",
+          onClick: () => window.dispatchEvent(new CustomEvent("vendas164:open-cart")),
+        },
+      });
     } else {
       setReserving(true);
       try {
@@ -349,8 +368,11 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
   }
 
   return (
-    <div className="min-h-screen">
-      <AppHeader />
+    <div
+      className="min-h-screen"
+      style={{ "--primary": themeColor, "--primary-foreground": themeTextColor } as CSSProperties}
+    >
+      <AppHeader store={product.stores} />
       <main className="mx-auto max-w-5xl px-4 py-6 sm:py-10">
         <div className="mb-6">
           <Button variant="ghost" size="sm" asChild className="-ml-3 text-muted-foreground hover:text-foreground">
@@ -365,12 +387,24 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
             <div className="overflow-hidden rounded-2xl border border-border/50 bg-card shadow-sm sm:rounded-3xl">
               <div className="relative aspect-square w-full bg-gradient-to-br from-muted/80 to-muted/30">
                 {activeImage ? (
-                  <img
-                    src={activeImage}
-                    alt={`${product.brand} ${product.model}${images.length > 1 ? ` - Foto ${selectedImageIndex + 1} de ${images.length}` : ""}`}
-                    className="h-full w-full object-contain p-3 sm:p-5"
-                    loading="lazy"
-                  />
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setLightboxOpen(true)}
+                      className="group relative block h-full w-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label="Ampliar foto da miniatura"
+                    >
+                      <img
+                        src={activeImage}
+                        alt={`${product.brand} ${product.model}${images.length > 1 ? ` - Foto ${selectedImageIndex + 1} de ${images.length}` : ""}`}
+                        className="h-full w-full object-contain p-3 sm:p-5 transition-transform duration-300 group-hover:scale-[1.02]"
+                        loading="lazy"
+                      />
+                      <span className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full border border-border/40 bg-background/85 px-2.5 py-1 text-xs font-medium text-foreground shadow-sm backdrop-blur-sm">
+                        <ZoomIn className="size-3.5" /> Ampliar
+                      </span>
+                    </button>
+                  </>
                 ) : (
                   <div className="flex h-full items-center justify-center text-muted-foreground">
                     <Package className="size-12" />
@@ -472,6 +506,12 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
                 </Badge>
               )}
 
+              {customBadge && (
+                <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold text-xs py-1 px-2.5">
+                  {customBadge}
+                </Badge>
+              )}
+
               {product.stock <= 0 ? (
                 <Badge variant="destructive" className="font-medium text-xs py-1 px-2.5">
                   Esgotado
@@ -480,13 +520,13 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
                 <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium text-xs py-1 px-2.5">
                   Última unidade restante
                 </Badge>
-              ) : formatStockRemaining(product) === "Disponível" ? (
+              ) : formatStockRemaining(product, product.store_id, (product.stores as any)?.stock_display_threshold) === "Disponível" ? (
                 <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium text-xs py-1 px-2.5">
                   Disponível
                 </Badge>
               ) : (
                 <Badge variant="outline" className="border-border/40 text-muted-foreground font-medium text-xs py-1 px-2.5">
-                  {formatStockRemaining(product)}
+                  {formatStockRemaining(product, product.store_id, (product.stores as any)?.stock_display_threshold)}
                 </Badge>
               )}
 
@@ -767,6 +807,50 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
           />
         )}
       </main>
+      <Dialog open={lightboxOpen} onOpenChange={setLightboxOpen}>
+        <DialogContent className="max-w-4xl border-border/50 bg-background/95 p-3 sm:p-5 backdrop-blur-xl">
+          <DialogTitle className="sr-only">
+            {product.brand} {product.model}
+          </DialogTitle>
+          {activeImage && (
+            <div className="relative flex items-center justify-center">
+              <img
+                src={activeImage}
+                alt={`${product.brand} ${product.model}`}
+                className="max-h-[82vh] w-full rounded-xl object-contain"
+              />
+              {images.length > 1 && (
+                <>
+                  <span className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-border/40 bg-background/85 px-3 py-1 text-xs font-semibold backdrop-blur-sm">
+                    {selectedImageIndex + 1} / {images.length}
+                  </span>
+                  {selectedImageIndex > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedImageIndex((i) => Math.max(0, i - 1))}
+                      className="absolute left-2 top-1/2 -translate-y-1/2 flex size-10 items-center justify-center rounded-full border border-border/40 bg-background/90 text-foreground shadow-md hover:bg-background"
+                      aria-label="Foto anterior"
+                    >
+                      <ChevronLeft className="size-5" />
+                    </button>
+                  )}
+                  {selectedImageIndex < images.length - 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedImageIndex((i) => Math.min(images.length - 1, i + 1))}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 flex size-10 items-center justify-center rounded-full border border-border/40 bg-background/90 text-foreground shadow-md hover:bg-background"
+                      aria-label="Próxima foto"
+                    >
+                      <ChevronRight className="size-5" />
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
       <AppFooter storeInfo={product?.stores || undefined} />
     </div>
   );

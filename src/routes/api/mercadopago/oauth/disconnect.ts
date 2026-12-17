@@ -11,8 +11,8 @@ export const Route = createFileRoute("/api/mercadopago/oauth/disconnect")({
           const storeId = String(body.storeId || "");
           if (!token || !/^[0-9a-f-]{36}$/i.test(storeId)) return Response.json({ error: "Solicitação inválida." }, { status: 400 });
           await assertStoreManager(token, storeId);
-          await disconnectMercadoPago(storeId);
-          return Response.json({ disconnected: true });
+          const activeProvider = await disconnectMercadoPago(storeId);
+          return Response.json({ disconnected: true, activeProvider });
         } catch (error) {
           const message = error instanceof Error ? error.message : "Não foi possível desconectar a conta.";
           return Response.json({ error: message }, { status: message.includes("permissão") ? 403 : 500 });

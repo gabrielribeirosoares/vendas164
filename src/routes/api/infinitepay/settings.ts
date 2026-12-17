@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { infinitePayAdmin, normalizeInfinitePayHandle } from "@/lib/infinitePay.server";
+import { infinitePayAdmin, normalizeInfinitePayHandle, reconcileActiveProviderAfterDisconnect } from "@/lib/infinitePay.server";
 
 async function storeOwner(request: Request, storeId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(storeId)) throw new Error("Loja inválida.");
@@ -56,7 +56,8 @@ export const Route = createFileRoute("/api/infinitepay/settings")({
           const { error } = await admin.from("infinitepay_connections" as never)
             .delete().eq("store_id", storeId);
           if (error) throw error;
-          return Response.json({ connected: false, handle: "" });
+          const activeProvider = await reconcileActiveProviderAfterDisconnect(admin, storeId, "infinitepay");
+          return Response.json({ connected: false, handle: "", activeProvider });
         } catch (error) {
           const message = error instanceof Error ? error.message : "Não foi possível desconectar a InfinitePay.";
           const status = message.includes("permissão") ? 403 : message.includes("Sessão") || message.includes("Entre") ? 401 : 400;

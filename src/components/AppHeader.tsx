@@ -26,6 +26,7 @@ import { getStoreFullUrl } from "@/lib/subdomain";
 interface AppHeaderProps {
   store?: {
     id?: string;
+    slug?: string | null;
     wheels_enabled?: boolean;
     name: string;
     logo_url?: string | null;
@@ -95,6 +96,36 @@ export function AppHeader({ store: propStore }: AppHeaderProps = {}) {
   });
 
   const currentStore = propStore !== undefined ? propStore : myStore;
+  const brandContent = currentStore ? (
+    <>
+      {currentStore.logo_url ? (
+        <img
+          src={getStoreBrandImageUrl(currentStore.logo_url, 96)}
+          alt={currentStore.name}
+          className="size-8 sm:size-9 rounded-xl object-cover border border-border/50 shrink-0"
+          loading="lazy"
+        />
+      ) : (
+        <img
+          src="/icons/vendas164-default.png"
+          alt="Vendas 1:64"
+          className="size-8 sm:size-9 rounded-xl object-cover border border-border/50 shrink-0"
+        />
+      )}
+      <span className="font-display text-sm sm:text-lg font-bold tracking-tight truncate max-w-[140px] sm:max-w-xs">
+        {currentStore.name}
+      </span>
+    </>
+  ) : (
+    <>
+      <img
+        src="/icons/vendas164-default.png"
+        alt="Vendas 1:64"
+        className="size-8 sm:size-9 rounded-xl object-cover border border-border/50 shrink-0"
+      />
+      <span className="font-display text-base sm:text-lg font-bold tracking-tight">Vendas 1:64</span>
+    </>
+  );
 
   useEffect(() => {
     const icon = currentStore?.favicon_url || currentStore?.logo_url;
@@ -112,38 +143,15 @@ export function AppHeader({ store: propStore }: AppHeaderProps = {}) {
     <>
       <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-          <Link to="/" data-tour="header-logo" className="flex items-center gap-2 min-w-0">
-            {currentStore ? (
-              <>
-                {currentStore.logo_url ? (
-                  <img
-                    src={getStoreBrandImageUrl(currentStore.logo_url, 96)}
-                    alt={currentStore.name}
-                    className="size-8 sm:size-9 rounded-xl object-cover border border-border/50 shrink-0"
-                    loading="lazy"
-                  />
-                ) : (
-                  <img
-                    src="/icons/vendas164-default.png"
-                    alt="Vendas 1:64"
-                    className="size-8 sm:size-9 rounded-xl object-cover border border-border/50 shrink-0"
-                  />
-                )}
-                <span className="font-display text-sm sm:text-lg font-bold tracking-tight truncate max-w-[140px] sm:max-w-xs">
-                  {currentStore.name}
-                </span>
-              </>
-            ) : (
-              <>
-                <img
-                  src="/icons/vendas164-default.png"
-                  alt="Vendas 1:64"
-                  className="size-8 sm:size-9 rounded-xl object-cover border border-border/50 shrink-0"
-                />
-                <span className="font-display text-base sm:text-lg font-bold tracking-tight">Vendas 1:64</span>
-              </>
-            )}
-          </Link>
+          {propStore?.slug ? (
+            <Link to="/loja/$slug" params={{ slug: propStore.slug }} data-tour="header-logo" className="flex items-center gap-2 min-w-0">
+              {brandContent}
+            </Link>
+          ) : (
+            <Link to="/" data-tour="header-logo" className="flex items-center gap-2 min-w-0">
+              {brandContent}
+            </Link>
+          )}
 
           <nav className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {!loading && user ? (

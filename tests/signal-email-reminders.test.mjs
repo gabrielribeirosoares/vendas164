@@ -127,7 +127,7 @@ test('envio simulado revalida pagamento, consentimento e endereço confirmado se
  };
  const reminderSource=await readFile(new URL('../src/lib/signalReminder.ts',import.meta.url),'utf8');
  let server=await readFile(new URL('../src/lib/signalEmailReminders.server.ts',import.meta.url),'utf8');
- server=server.replace(/^import .*;\n/gm,'').replace('const db = supabaseAdmin as unknown as SupabaseClient;','const db = globalThis.__signalEmailDb;');
+ server=server.replace(/^import .*;\r?\n/gm,'').replace('const db = supabaseAdmin as unknown as SupabaseClient;','const db = globalThis.__signalEmailDb;');
  const code=ts.transpileModule(source+'\n'+reminderSource+'\n'+server,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
  const {sendSignalEmailReminders}=await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
  try{
