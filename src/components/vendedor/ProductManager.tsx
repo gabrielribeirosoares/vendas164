@@ -1435,6 +1435,7 @@ export function ProductsTab({
           storeName={store.name}
           open={blingOpen}
           onOpenChange={setBlingOpen}
+          defaultImportMode={mode === "pre_venda" ? "pre_venda" : "pronta_entrega"}
         />
       )}
     </>

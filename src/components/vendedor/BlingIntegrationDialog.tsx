@@ -10,6 +10,7 @@ import { Package, RefreshCw, Download, Search, Sparkles, Key, ExternalLink, Sett
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { brl, slugify } from "@/lib/format";
+import { saveProductCategory } from "@/lib/storeCustomizations";
 import { uploadImage } from "@/lib/upload";
 import { getImageUploadErrorMessage } from "@/lib/imageOptimization";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -54,17 +55,19 @@ export function BlingIntegrationDialog({
   storeName,
   open,
   onOpenChange,
+  defaultImportMode = "pronta_entrega",
 }: {
   storeId: string;
   storeName: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  defaultImportMode?: "pronta_entrega" | "pre_venda";
 }) {
   const queryClient = useQueryClient();
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [blingProducts, setBlingProducts] = useState<BlingProduct[]>([]);
   const [selectedProductIds, setSelectedProductIds] = useState<number[]>([]);
-  const [importMode, setImportMode] = useState<"pronta_entrega" | "pre_venda">("pronta_entrega");
+  const [importMode, setImportMode] = useState<"pronta_entrega" | "pre_venda">(defaultImportMode);
   const [importing, setImporting] = useState(false);
   const [searchFilter, setSearchFilter] = useState("");
   const [showConfig, setShowConfig] = useState(false);
@@ -99,6 +102,10 @@ export function BlingIntegrationDialog({
     if (!nextOpen) setImageQualityIssues([]);
     onOpenChange(nextOpen);
   }
+
+  useEffect(() => {
+    if (open) setImportMode(defaultImportMode);
+  }, [open, defaultImportMode]);
 
   async function persistResolvedBlingImage(image: BlingResolvedImage, productId: number) {
     if (!image.imageData || !image.contentType) return image.imageUrl;
@@ -253,20 +260,40 @@ export function BlingIntegrationDialog({
           scale: "1:64",
           is_open: true,
           slug: slug,
+          payment_deadline_hours: isPreVenda ? 24 : 0,
+          payment_deadline_date: null,
+          down_payment_amount: null,
           release_date: isPreVenda
             ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
             : null,
         };
 
-        const { data: insertedProduct, error } = await supabase
+        let { data: insertedProduct, error } = await supabase
           .from("products")
           .insert(payload)
           .select("id")
           .single();
+
+        if (error && (error.code === "PGRST204" || (error as any).status === 400)) {
+          delete payload.initial_stock;
+          delete payload.payment_deadline_date;
+          delete payload.down_payment_amount;
+          const retry = await supabase
+            .from("products")
+            .insert(payload)
+            .select("id")
+            .single();
+          insertedProduct = retry.data;
+          error = retry.error;
+        }
+
         if (error) {
           console.error("Erro ao importar item:", item.nome, error);
         } else {
           successCount++;
+          if (!isPreVenda && insertedProduct?.id) {
+            saveProductCategory(insertedProduct.id, "pronta_entrega");
+          }
           if (imageQuality !== "original" && insertedProduct?.id) {
             qualityIssues.push({
               productId: insertedProduct.id,
@@ -280,7 +307,11 @@ export function BlingIntegrationDialog({
         }
       }
 
-      await queryClient.invalidateQueries({ queryKey: ["store-products", storeId] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["store-products", storeId] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        queryClient.invalidateQueries({ queryKey: ["catalog-page"] }),
+      ]);
       toast.success(`🎉 ${successCount} produtos importados com sucesso para ${storeName}!`);
       if (thumbnailCount > 0) {
         toast.warning(`${thumbnailCount} produto(s) precisam de uma foto melhor. Você pode corrigi-los agora.`, {
