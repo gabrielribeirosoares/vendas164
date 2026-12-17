@@ -142,3 +142,50 @@ test("store header links back to store, product page supports zoom & store theme
   assert.match(announcement, /Sinal para reservar:/);
   assert.match(announcement, /Reserve aqui:/);
 });
+
+test("catalog bulk actions and 1-click buy now are wired", async () => {
+  const [productManager, productPage] = await Promise.all([
+    readFile(new URL("../src/components/vendedor/ProductManager.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/routes/loja.$slug.$itemSlug.tsx", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(productManager, /selectedProductIds/);
+  assert.match(productManager, /handleBulkMoveMode/);
+  assert.match(productManager, /handleBulkToggleOpen/);
+  assert.match(productManager, /handleBulkDelete/);
+  assert.match(productManager, /Mover p\/ Pronta Entrega/);
+  assert.match(productManager, /Mover p\/ Pré-venda/);
+  assert.match(productManager, /\.from\("orders"\)/);
+
+  assert.match(productPage, /handleBuyNow/);
+  assert.match(productPage, /checkoutCart\(/);
+  assert.match(productPage, /notifySellerNewOrderServer/);
+  assert.match(productPage, /to: "\/loja\/\$slug\/pagar"/);
+  assert.match(productPage, /Reservar e pagar agora/);
+  assert.match(productPage, /Comprar e pagar agora/);
+});
+
+test("payment navigation avoids blocking cache invalidation and waterfalls", async () => {
+  const [productPage, cartDrawer, paymentPage] = await Promise.all([
+    readFile(new URL("../src/routes/loja.$slug.$itemSlug.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/CartDrawer.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/routes/loja.$slug.pagar.tsx", import.meta.url), "utf8"),
+  ]);
+
+  const buyNowSection = productPage.slice(
+    productPage.indexOf("async function handleBuyNow"),
+    productPage.indexOf("function share()"),
+  );
+  assert.ok(buyNowSection.length > 0);
+  assert.doesNotMatch(buyNowSection, /await queryClient\.invalidateQueries\(\)/);
+  assert.doesNotMatch(cartDrawer, /await queryClient\.invalidateQueries\(\)/);
+  assert.match(productPage, /fetchStorePaymentConfig/);
+  assert.match(cartDrawer, /fetchStorePaymentConfig/);
+  assert.match(productPage, /store-payment-config/);
+  assert.match(cartDrawer, /store-payment-config/);
+
+  assert.match(paymentPage, /typeof window !== "undefined"/);
+  assert.match(paymentPage, /placeholderData: cachedStorePreview/);
+  assert.match(paymentPage, /if \(storeLoading && !store\)/);
+  assert.match(paymentPage, /fetchStorePaymentConfig/);
+});

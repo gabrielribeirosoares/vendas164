@@ -34,7 +34,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { brl, whatsappLink } from "@/lib/format";
 import { updateAppFavicon } from "@/lib/favicon";
 import { getStoreBrandImageUrl } from "@/lib/imageUrls";
-import { getOrderPaymentInfo, isGuestOrderForOwner, parseOrderIdsParam, UUID_REGEX } from "@/lib/orderPayment";
+import { fetchStorePaymentConfig, getOrderPaymentInfo, isGuestOrderForOwner, parseOrderIdsParam, UUID_REGEX } from "@/lib/orderPayment";
 import { useSession } from "@/lib/session";
 import { getReadableTextColor } from "@/lib/storeCustomizations";
 
@@ -44,6 +44,21 @@ type StorePaymentSearch = {
   status?: string;
   collection_status?: string;
   payment_attempt_id?: string;
+};
+
+type CheckoutStoreData = {
+  id: string;
+  name: string;
+  slug: string;
+  logo_url: string | null;
+  favicon_url: string | null;
+  description: string | null;
+  primary_color: string | null;
+  whatsapp_number: string | null;
+  pix_key: string | null;
+  owner_id: string;
+  contact_email: string | null;
+  contact_instagram: string | null;
 };
 
 const fetchStoreCheckoutMeta = createServerFn({ method: "GET" })
@@ -66,6 +81,9 @@ export const Route = createFileRoute("/loja/$slug/pagar")({
     payment_attempt_id: typeof search.payment_attempt_id === "string" ? search.payment_attempt_id : undefined,
   }),
   loader: async ({ params }) => {
+    if (typeof window !== "undefined") {
+      return { store: null };
+    }
     const store = await fetchStoreCheckoutMeta({ data: { slug: params.slug } });
     return { store };
   },
@@ -100,16 +118,12 @@ function StoreCheckoutPage() {
 function StoreCheckoutContent() {
   const { slug } = Route.useParams();
   const search = Route.useSearch();
+  const loaderData = Route.useLoaderData();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user, loading: sessionLoading } = useSession();
 
   const requestedOrderIds = useMemo(() => parseOrderIdsParam(search.pedidos), [search.pedidos]);
-  const [paymentConfig, setPaymentConfig] = useState<{
-    isConfigured: boolean;
-    isSandbox: boolean;
-    infinitePayEnabled: boolean;
-  } | null>(null);
   const [redirectingToMp, setRedirectingToMp] = useState(false);
   const [redirectingToInfinitePay, setRedirectingToInfinitePay] = useState(false);
   const [gatewayError, setGatewayError] = useState("");
@@ -122,14 +136,37 @@ function StoreCheckoutContent() {
   const paymentRequestRef = useRef(false);
   const paymentBusy = redirectingToMp || redirectingToInfinitePay;
 
+  const cachedStorePreview = useMemo<CheckoutStoreData | undefined>(() => {
+    const storeCache = queryClient.getQueryData<{ store?: Partial<CheckoutStoreData> }>(["store", slug])?.store;
+    const previewCache = queryClient.getQueryData<Partial<CheckoutStoreData>>(["store-checkout-preview", slug]);
+    const source: Partial<CheckoutStoreData> | undefined =
+      loaderData?.store ?? storeCache ?? previewCache;
+    if (!source?.id || !source?.name || !source?.slug) return undefined;
+    return {
+      id: source.id,
+      name: source.name,
+      slug: source.slug,
+      logo_url: source.logo_url ?? null,
+      favicon_url: source.favicon_url ?? null,
+      description: source.description ?? null,
+      primary_color: source.primary_color ?? null,
+      whatsapp_number: source.whatsapp_number ?? null,
+      pix_key: source.pix_key ?? null,
+      owner_id: source.owner_id ?? "",
+      contact_email: source.contact_email ?? null,
+      contact_instagram: source.contact_instagram ?? null,
+    };
+  }, [loaderData?.store, queryClient, slug]);
+
   const {
     data: store,
     isLoading: storeLoading,
     isError: storeError,
     refetch: refetchStore,
-  } = useQuery({
+  } = useQuery<CheckoutStoreData | null>({
     queryKey: ["store-checkout-store", slug],
     staleTime: 5 * 60 * 1000,
+    placeholderData: cachedStorePreview,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("stores")
@@ -151,14 +188,23 @@ function StoreCheckoutContent() {
   });
 
   const ordersQuery = useQuery({
-    queryKey: ["store-checkout-orders", user?.id, store?.id, requestedOrderIds.join(",")],
-    enabled: !!user && !!store?.id,
+    queryKey: ["store-checkout-orders", user?.id, slug, requestedOrderIds.join(",")],
+    enabled: !!user && (!!store?.id || requestedOrderIds.length > 0),
     queryFn: async () => {
+      const selectClause = store?.id
+        ? "*, products(*), stores(id, name, slug, whatsapp_number, pix_key, owner_id, primary_color, logo_url), order_installments(*)"
+        : "*, products(*), stores!inner(id, name, slug, whatsapp_number, pix_key, owner_id, primary_color, logo_url), order_installments(*)";
+
       let query = supabase
         .from("orders")
-        .select("*, products(*), stores(id, name, slug, whatsapp_number, pix_key, owner_id, primary_color, logo_url), order_installments(*)")
-        .eq("user_id", user!.id)
-        .eq("store_id", store!.id);
+        .select(selectClause)
+        .eq("user_id", user!.id);
+
+      if (store?.id) {
+        query = query.eq("store_id", store.id);
+      } else {
+        query = query.eq("stores.slug", slug);
+      }
 
       if (requestedOrderIds.length > 0) {
         query = query.in("id", requestedOrderIds);
@@ -176,35 +222,25 @@ function StoreCheckoutContent() {
   });
 
   useEffect(() => {
+    if (store?.name) {
+      document.title = `Pagamento — ${store.name}`;
+    }
+  }, [store?.name]);
+
+  useEffect(() => {
     const iconUrl = store?.favicon_url || store?.logo_url;
     if (iconUrl) {
       updateAppFavicon(getStoreBrandImageUrl(iconUrl, 64));
     }
   }, [store?.favicon_url, store?.logo_url]);
 
-  useEffect(() => {
-    if (!store?.id) return;
-    let active = true;
-    setPaymentConfig(null);
-    Promise.all([
-      fetch(`/api/mercadopago/public-config?storeId=${encodeURIComponent(store.id)}`)
-        .then((res) => (res.ok ? res.json() : { isConfigured: false, isSandbox: false }))
-        .catch(() => ({ isConfigured: false, isSandbox: false })),
-      fetch(`/api/infinitepay/public-config?storeId=${encodeURIComponent(store.id)}`)
-        .then((res) => (res.ok ? res.json() : { enabled: false }))
-        .catch(() => ({ enabled: false })),
-    ]).then(([mercadoPago, infinitePay]) => {
-      if (!active) return;
-      setPaymentConfig({
-        isConfigured: Boolean(mercadoPago?.isConfigured),
-        isSandbox: Boolean(mercadoPago?.isSandbox),
-        infinitePayEnabled: Boolean(infinitePay?.enabled),
-      });
-    });
-    return () => {
-      active = false;
-    };
-  }, [store?.id]);
+  const paymentConfigQuery = useQuery({
+    queryKey: ["store-payment-config", store?.id],
+    enabled: !!store?.id,
+    staleTime: 30 * 1000,
+    queryFn: () => fetchStorePaymentConfig(store!.id),
+  });
+  const paymentConfig = paymentConfigQuery.data ?? null;
 
   // Captura retorno da InfinitePay e do Mercado Pago na própria página da loja
   useEffect(() => {
@@ -485,7 +521,7 @@ function StoreCheckoutContent() {
     }
   }
 
-  if (storeLoading) {
+  if (storeLoading && !store) {
     return (
       <div className="min-h-screen">
         <AppHeader />
