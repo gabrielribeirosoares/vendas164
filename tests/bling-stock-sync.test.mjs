@@ -80,6 +80,20 @@ test("parseBlingStockWebhook and resolveDepositStock handle v3 events, legacy re
   assert.equal(resolveDepositStock(parsedLegacy), 6);
 
   assert.equal(parseBlingStockWebhook({ event: "product.updated", data: { id: 1 } }), null);
+
+  const createdStockWithAtual = parseBlingStockWebhook({
+    event: "stock.created",
+    data: { produto: { id: 901, codigo: "SKU-901" }, estoqueAtual: 14 },
+  });
+  assert.ok(createdStockWithAtual);
+  assert.equal(resolveDepositStock(createdStockWithAtual), 14);
+
+  const createdWithoutBalance = parseBlingStockWebhook({
+    event: "stock.created",
+    data: { produto: { id: 902, codigo: "SKU-902" } },
+  });
+  assert.ok(createdWithoutBalance);
+  assert.equal(resolveDepositStock(createdWithoutBalance), null);
 });
 
 test("extractBlingBalanceRowStock handles aggregated and flat saldos payloads", () => {
@@ -176,12 +190,15 @@ test("Bling bidirectional stock sync migration enforces constraints and locks do
   }
 });
 
-test("bidirectional Bling sync is wired across checkout, manual reservations, cancellations, deletions, webhook and cron", async () => {
-  const [reservations, manualDialog, orderManager, blingDialog, webhookRoute, syncRoute] = await Promise.all([
+test("bidirectional Bling sync is wired across checkout, manual reservations, quick +/-, product edits, cancellations, deletions, webhook and cron", async () => {
+  const [reservations, manualDialog, orderManager, productManager, blingDialog, blingClient, blingServer, webhookRoute, syncRoute] = await Promise.all([
     read("src/lib/reservations.ts"),
     read("src/components/vendedor/ManualReservationDialog.tsx"),
     read("src/components/vendedor/OrderManager.tsx"),
+    read("src/components/vendedor/ProductManager.tsx"),
     read("src/components/vendedor/BlingIntegrationDialog.tsx"),
+    read("src/lib/bling.ts"),
+    read("src/lib/bling.server.ts"),
     read("src/routes/api/bling/webhook.ts"),
     read("src/routes/api/bling/sync-stock.ts"),
   ]);
@@ -189,6 +206,10 @@ test("bidirectional Bling sync is wired across checkout, manual reservations, ca
   assert.match(reservations, /syncBlingOrdersStockServer/);
   assert.match(manualDialog, /syncBlingOrdersStockServer/);
   assert.match(orderManager, /syncBlingOrdersStockServer/);
+  assert.match(productManager, /syncBlingManualStockServer/);
+  assert.match(blingClient, /syncBlingManualStockServer/);
+  assert.match(blingServer, /syncManualProductStockWithBling/);
+  assert.match(blingServer, /fetchSingleProductStockFromBling/);
 
   assert.match(blingDialog, /bling_product_id: item\.id/);
   assert.match(blingDialog, /Sincronizar estoque agora/);
