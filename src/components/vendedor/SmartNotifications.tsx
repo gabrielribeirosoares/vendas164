@@ -1,4 +1,6 @@
-import { ShieldAlert, AlertTriangle, Package, Clock } from "lucide-react";
+import { AlertTriangle, Clock, Package, ShieldAlert } from "lucide-react";
+import { cn } from "@/lib/utils";
+
 interface SmartNotificationsProps {
   dueSoonCount?: number;
   outOfStockCount: number;
@@ -20,109 +22,106 @@ export function SmartNotifications({
   onOpenProducts,
   onOpenWaitlist,
 }: SmartNotificationsProps) {
-  if (
-    dueSoonCount === 0 &&
-    outOfStockCount === 0 &&
-    lateOrderCount === 0 &&
-    pendingShippingCount === 0 &&
-    waitlistCount === 0
-  )
-    return null;
+  const alerts = [
+    lateOrderCount > 0 && {
+      key: "late",
+      icon: ShieldAlert,
+      label: "Sinais vencidos",
+      count: lateOrderCount,
+      tone: "border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/15",
+      badgeTone: "bg-destructive text-destructive-foreground",
+      onClick: () => onOpenOrders("atrasado"),
+    },
+    dueSoonCount > 0 && {
+      key: "due-soon",
+      icon: Clock,
+      label: "Vencendo em 24h",
+      count: dueSoonCount,
+      tone: "border-primary/30 bg-primary/10 text-foreground hover:bg-primary/15",
+      badgeTone: "bg-primary text-primary-foreground",
+      onClick: () => onOpenOrders("vencendo"),
+    },
+    pendingShippingCount > 0 && {
+      key: "shipping",
+      icon: Package,
+      label: "Envios pendentes",
+      count: pendingShippingCount,
+      tone: "border-sky-500/30 bg-sky-500/10 text-foreground hover:bg-sky-500/15",
+      badgeTone: "bg-sky-600 text-white",
+      onClick: () => onOpenOrders("envios"),
+    },
+    waitlistCount > 0 &&
+      onOpenWaitlist && {
+        key: "waitlist",
+        icon: Clock,
+        label: "Fila de espera",
+        count: waitlistCount,
+        tone: "border-amber-500/30 bg-amber-500/10 text-foreground hover:bg-amber-500/15",
+        badgeTone: "bg-amber-500 text-white",
+        onClick: onOpenWaitlist,
+      },
+    outOfStockCount > 0 && {
+      key: "out-of-stock",
+      icon: AlertTriangle,
+      label: "Estoque esgotado",
+      count: outOfStockCount,
+      tone: "border-amber-500/30 bg-amber-500/10 text-foreground hover:bg-amber-500/15",
+      badgeTone: "bg-amber-500 text-white",
+      onClick: onOpenProducts,
+    },
+  ].filter(Boolean) as {
+    key: string;
+    icon: typeof Clock;
+    label: string;
+    count: number;
+    tone: string;
+    badgeTone: string;
+    onClick: () => void;
+  }[];
+
+  if (alerts.length === 0) return null;
 
   return (
-    <div className="mb-4 space-y-2">
-      <div className="grid gap-2 sm:grid-cols-2">
-        {lateOrderCount > 0 && (
-          <button
-            type="button"
-            onClick={() => onOpenOrders("atrasado")}
-            className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-start gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-3 w-full"
-          >
-            <ShieldAlert className="size-5 shrink-0 mt-0.5 text-destructive/80" />
-            <div>
-              <h4 className="font-semibold text-sm text-foreground">Sinais vencidos</h4>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {lateOrderCount} {lateOrderCount === 1 ? "reserva passou" : "reservas passaram"} do
-                prazo.
-              </p>
-            </div>
-          </button>
-        )}
-        {dueSoonCount > 0 && (
-          <button
-            type="button"
-            onClick={() => onOpenOrders("vencendo")}
-            className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 p-3 w-full"
-          >
-            <Clock className="size-5 shrink-0 mt-0.5 text-primary" />
-            <div>
-              <h4 className="font-semibold text-sm">Sinais próximos do vencimento</h4>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {dueSoonCount}{" "}
-                {dueSoonCount === 1 ? "reserva com sinal vencendo" : "reservas com sinal vencendo"}{" "}
-                nas próximas 24 horas.
-              </p>
-            </div>
-          </button>
-        )}
+    <section
+      aria-label="Atenção hoje"
+      className="mt-4 mb-2 rounded-2xl border border-border/50 bg-card/60 p-3 sm:p-3.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+        <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+          Atenção hoje
+        </p>
+        <span className="text-xs text-muted-foreground">
+          Toque para abrir a seção correspondente
+        </span>
       </div>
-      {outOfStockCount + pendingShippingCount + waitlistCount > 0 && (
-        <details className="rounded-xl border border-border/50 p-3">
-          <summary className="min-h-10 cursor-pointer text-sm font-medium leading-10">
-            Outras pendências ({outOfStockCount + pendingShippingCount + waitlistCount})
-          </summary>
-          <div className="grid gap-2 pt-2 sm:grid-cols-2">
-            {outOfStockCount > 0 && (
-              <button
-                type="button"
-                onClick={onOpenProducts}
-                className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4"
+
+      <div className="flex flex-wrap gap-2">
+        {alerts.map((alert) => {
+          const Icon = alert.icon;
+          return (
+            <button
+              key={alert.key}
+              type="button"
+              onClick={alert.onClick}
+              className={cn(
+                "inline-flex min-h-10 items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                alert.tone,
+              )}
+            >
+              <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+              <span>{alert.label}</span>
+              <span
+                className={cn(
+                  "inline-flex min-w-5 h-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums",
+                  alert.badgeTone,
+                )}
               >
-                <AlertTriangle className="size-5 shrink-0 mt-0.5 text-amber-500/80" />
-                <div>
-                  <h4 className="font-semibold text-sm text-foreground">Estoque Esgotado</h4>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {outOfStockCount}{" "}
-                    {outOfStockCount === 1 ? "miniatura zerou" : "miniaturas zeraram"}.
-                  </p>
-                </div>
-              </button>
-            )}
-            {pendingShippingCount > 0 && (
-              <button
-                type="button"
-                onClick={() => onOpenOrders("envios")}
-                className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-start gap-3 rounded-xl border border-blue-500/20 bg-blue-500/5 p-4"
-              >
-                <Package className="size-5 shrink-0 mt-0.5 text-blue-500/80" />
-                <div>
-                  <h4 className="font-semibold text-sm text-foreground">Envios Pendentes</h4>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {pendingShippingCount}{" "}
-                    {pendingShippingCount === 1 ? "pedido aguarda" : "pedidos aguardam"} envio.
-                  </p>
-                </div>
-              </button>
-            )}
-            {waitlistCount > 0 && onOpenWaitlist && (
-              <button
-                type="button"
-                onClick={onOpenWaitlist}
-                className="text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-start gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 hover:bg-amber-500/10 transition-colors"
-              >
-                <Clock className="size-5 shrink-0 mt-0.5 text-amber-500" />
-                <div>
-                  <h4 className="font-semibold text-sm text-foreground">Fila de Espera</h4>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {waitlistCount} {waitlistCount === 1 ? "cliente aguarda" : "clientes aguardam"}{" "}
-                    miniaturas.
-                  </p>
-                </div>
-              </button>
-            )}
-          </div>
-        </details>
-      )}
-    </div>
+                {alert.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }

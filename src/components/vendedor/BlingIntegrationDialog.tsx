@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Package, RefreshCw, Download, Search, Sparkles, Key, ExternalLink, Settings, Unplug, Upload, CheckCircle2, ImageOff } from "lucide-react";
+import { Package, RefreshCw, Download, Search, Sparkles, Key, ExternalLink, Settings, Unplug, Upload, CheckCircle2, ImageOff, Copy, ArrowLeftRight } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { brl, slugify } from "@/lib/format";
@@ -22,6 +22,9 @@ import {
   type BlingProductItem,
   blingStatusServer,
   beginBlingConnectionServer,
+  listBlingDepositsServer,
+  saveBlingSyncSettingsServer,
+  syncBlingStoreStockServer,
 } from "@/lib/bling";
 
 interface BlingProduct extends BlingProductItem {}
@@ -77,12 +80,20 @@ export function BlingIntegrationDialog({
 
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+  const [syncingStock, setSyncingStock] = useState(false);
+  const [savingSyncSettings, setSavingSyncSettings] = useState(false);
   const connection = useQuery({
     queryKey: ["bling-connection", storeId],
     enabled: open,
     queryFn: () => blingStatusServer({ data: { storeId } }),
   });
   const isConnected = connection.data?.connected === true;
+  const depositsQuery = useQuery({
+    queryKey: ["bling-deposits", storeId],
+    enabled: open && isConnected,
+    staleTime: 5 * 60 * 1000,
+    queryFn: () => listBlingDepositsServer({ data: { storeId } }),
+  });
 
   useEffect(() => {
     // Remove legacy credentials from this browser; never upload or reuse them.
@@ -253,6 +264,7 @@ export function BlingIntegrationDialog({
           brand: brand,
           model: model,
           sku: item.codigo?.trim() || null,
+          bling_product_id: item.id,
           price: Number(item.preco || 0),
           stock: stockQty > 0 ? stockQty : 1,
           initial_stock: stockQty > 0 ? stockQty : 1,
@@ -278,6 +290,7 @@ export function BlingIntegrationDialog({
           delete payload.initial_stock;
           delete payload.payment_deadline_date;
           delete payload.down_payment_amount;
+          delete payload.bling_product_id;
           const retry = await supabase
             .from("products")
             .insert(payload)
@@ -413,6 +426,61 @@ export function BlingIntegrationDialog({
     );
     queryClient.invalidateQueries({ queryKey: ["store-products", storeId] });
   }
+
+  async function handleSyncStockNow() {
+    setSyncingStock(true);
+    try {
+      const res = await syncBlingStoreStockServer({ data: { storeId } });
+      await Promise.all([
+        connection.refetch(),
+        queryClient.invalidateQueries({ queryKey: ["store-products", storeId] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        queryClient.invalidateQueries({ queryKey: ["catalog-page"] }),
+      ]);
+      toast.success(
+        `Estoque sincronizado! ${res.linkedCount} vinculado(s) por SKU e ${res.updatedCount} atualizado(s).`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível sincronizar o estoque.");
+    } finally {
+      setSyncingStock(false);
+    }
+  }
+
+  async function handleToggleStockSync(nextEnabled: boolean) {
+    setSavingSyncSettings(true);
+    try {
+      await saveBlingSyncSettingsServer({ data: { storeId, stockSyncEnabled: nextEnabled } });
+      await connection.refetch();
+      toast.success(nextEnabled ? "Sincronização automática ativada." : "Sincronização automática pausada.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível atualizar a configuração.");
+    } finally {
+      setSavingSyncSettings(false);
+    }
+  }
+
+  async function handleChangeDeposit(depositIdStr: string) {
+    const depositId = Number(depositIdStr);
+    const chosen = depositsQuery.data?.find((d) => d.id === depositId);
+    if (!chosen) return;
+    setSavingSyncSettings(true);
+    try {
+      await saveBlingSyncSettingsServer({
+        data: { storeId, defaultDepositId: chosen.id, defaultDepositName: chosen.descricao },
+      });
+      await connection.refetch();
+      toast.success(`Depósito "${chosen.descricao}" selecionado.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível salvar o depósito.");
+    } finally {
+      setSavingSyncSettings(false);
+    }
+  }
+
+  const webhookUrl = typeof window !== "undefined"
+    ? `${window.location.origin}/api/bling/webhook`
+    : "https://vendas164.com.br/api/bling/webhook";
 
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
@@ -567,6 +635,112 @@ export function BlingIntegrationDialog({
                   </Button>
                 )}
               </div>
+            </div>
+          )}
+
+          {/* Sincronização Bidirecional de Estoque */}
+          {isConnected && (
+            <div className="bg-muted/30 p-3 rounded-xl border border-border/40 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="text-xs space-y-0.5">
+                  <span className="font-semibold text-foreground flex items-center gap-1.5">
+                    <ArrowLeftRight className="size-3.5 text-primary" />
+                    Sincronização de Estoque (Bling ↔ Vendas 1:64)
+                  </span>
+                  <span className="text-muted-foreground text-[11px] block">
+                    Baixa ao confirmar reserva, devolve em cancelamentos e recebe atualizações do Bling.
+                  </span>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs gap-1.5 shrink-0 font-semibold"
+                  onClick={handleSyncStockNow}
+                  disabled={syncingStock}
+                >
+                  <RefreshCw className={`size-3.5 ${syncingStock ? "animate-spin" : ""}`} />
+                  {syncingStock ? "Sincronizando..." : "Sincronizar estoque agora"}
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-border/30">
+                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                  <Checkbox
+                    checked={connection.data?.stockSyncEnabled !== false}
+                    disabled={savingSyncSettings}
+                    onCheckedChange={(checked) => void handleToggleStockSync(checked === true)}
+                  />
+                  <span>Sincronização automática ativada</span>
+                </label>
+
+                <div className="space-y-1">
+                  <Label className="text-[11px] text-muted-foreground">Depósito no Bling</Label>
+                  <Select
+                    value={connection.data?.defaultDepositId ? String(connection.data.defaultDepositId) : ""}
+                    onValueChange={(val) => void handleChangeDeposit(val)}
+                    disabled={savingSyncSettings || depositsQuery.isLoading || !depositsQuery.data?.length}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue
+                        placeholder={
+                          connection.data?.defaultDepositName ||
+                          (depositsQuery.isLoading ? "Carregando depósitos..." : "Usar depósito padrão")
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(depositsQuery.data ?? []).map((dep) => (
+                        <SelectItem key={dep.id} value={String(dep.id)}>
+                          {dep.descricao}{dep.padrao ? " (Padrão)" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span>
+                  Produtos vinculados: <strong className="text-foreground">{connection.data?.linkedProductsCount ?? 0}</strong>
+                  {connection.data?.lastStockSyncAt && (
+                    <> · Última sync: {new Date(connection.data.lastStockSyncAt).toLocaleString("pt-BR")}</>
+                  )}
+                </span>
+              </div>
+
+              {connection.data?.lastStockSyncError && (
+                <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+                  Último erro de sincronização: {connection.data.lastStockSyncError}
+                </p>
+              )}
+
+              <details className="text-[11px] text-muted-foreground">
+                <summary className="cursor-pointer font-medium text-foreground/80 hover:text-foreground">
+                  Configurar Webhook no painel do Bling (tempo real)
+                </summary>
+                <div className="mt-2 space-y-1.5 rounded-lg border border-border/40 bg-background/70 p-2.5">
+                  <p>
+                    No painel de desenvolvedor do Bling, ative o escopo <strong>Estoques</strong> e aponte o webhook de estoque para:
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <code className="flex-1 truncate rounded border border-border/40 bg-muted/50 px-2 py-1 font-mono text-[11px] text-foreground select-all">
+                      {webhookUrl}
+                    </code>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-7 px-2 text-[11px] gap-1 shrink-0"
+                      onClick={() => {
+                        navigator.clipboard.writeText(webhookUrl);
+                        toast.success("URL do webhook copiada!");
+                      }}
+                    >
+                      <Copy className="size-3" /> Copiar
+                    </Button>
+                  </div>
+                </div>
+              </details>
             </div>
           )}
 

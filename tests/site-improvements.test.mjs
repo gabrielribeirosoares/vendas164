@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
 test("store customizations migration persists settings and restricts reviews to real buyers", async () => {
@@ -188,4 +188,75 @@ test("payment navigation avoids blocking cache invalidation and waterfalls", asy
   assert.match(paymentPage, /placeholderData: cachedStorePreview/);
   assert.match(paymentPage, /if \(storeLoading && !store\)/);
   assert.match(paymentPage, /fetchStorePaymentConfig/);
+});
+
+test("landing page uses real hero screenshots, lightweight GPU effects, brand copy rules, and reduced-motion support", async () => {
+  const [landing, mockup, effects, footer, styles] = await Promise.all([
+    readFile(new URL("../src/routes/index.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/landing/LandingHeroMockup.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/landing/LandingEffects.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/AppFooter.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/styles.css", import.meta.url), "utf8"),
+  ]);
+
+  for (const source of [landing, mockup, effects, footer]) {
+    assert.doesNotMatch(source, /Vendas 164/i);
+    assert.doesNotMatch(source, /24h/i);
+    assert.doesNotMatch(source, /cronômetro/i);
+  }
+
+  await access(new URL("../public/landing/hero-painel-pre-vendas.jpg", import.meta.url));
+  await access(new URL("../public/landing/hero-produto-reserva.jpg", import.meta.url));
+  assert.match(mockup, /\/landing\/hero-painel-pre-vendas\.jpg/);
+  assert.match(mockup, /\/landing\/hero-produto-reserva\.jpg/);
+  assert.match(mockup, /Painel de pré-vendas do Vendas 1:64/);
+  assert.match(mockup, /Página de reserva de miniatura 1:64/);
+
+  assert.match(landing, /PLATFORM_WHATSAPP_NUMBER\s*=\s*"5548936185115"/);
+  assert.match(footer, /5548936185115/);
+  assert.match(footer, /\(48\) 93618-5115/);
+  assert.doesNotMatch(styles, /landing-gradient-shift/);
+  assert.doesNotMatch(styles, /landing-cta-pulse/);
+
+  assert.match(styles, /prefers-reduced-motion: reduce/);
+  assert.match(effects, /prefers-reduced-motion: reduce/);
+  assert.match(effects, /IntersectionObserver/);
+
+  assert.match(landing, /loja-exemplo-1-64/);
+  assert.match(landing, /Mini GT/);
+  assert.match(landing, /Kaido House/);
+  assert.match(landing, /Pop Race/);
+  assert.match(landing, /id="como-funciona"/);
+  assert.match(landing, /type="single" collapsible/);
+  assert.match(landing, /overflow-x-clip/);
+});
+
+test("seller dashboard has activation checklist, mobile quick nav, sidebar badges, skeleton, url preview and sharing tools", async () => {
+  const [vendedor, nav, notifications, checklist, quickNav, qrDialog] = await Promise.all([
+    readFile(new URL("../src/routes/_authenticated/vendedor.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/lib/sellerNavigation.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/vendedor/SmartNotifications.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/vendedor/SellerOnboardingChecklist.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/vendedor/SellerMobileQuickNav.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/vendedor/StoreShareQrDialog.tsx", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(nav, /InfinitePay/);
+  assert.match(nav, /Mercado Pago/);
+  assert.match(nav, /PIX/);
+
+  assert.match(checklist, /Primeiros passos da sua loja/);
+  assert.match(quickNav, /Atalhos das seções do painel/);
+  assert.match(qrDialog, /QR Code da loja/);
+
+  assert.doesNotMatch(notifications, /<details/);
+  assert.match(notifications, /Atenção hoje/);
+
+  assert.match(vendedor, /<SellerOnboardingChecklist/);
+  assert.match(vendedor, /<SellerMobileQuickNav/);
+  assert.match(vendedor, /<StoreShareQrDialog/);
+  assert.match(vendedor, /tabBadges/);
+  assert.match(vendedor, /<Skeleton/);
+  assert.doesNotMatch(vendedor, /Carregando…/);
+  assert.match(vendedor, /Link da loja:/);
 });

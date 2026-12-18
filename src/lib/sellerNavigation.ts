@@ -67,7 +67,7 @@ export const SECTIONS: Record<string, SellerSection> = {
   pagamentos: {
     group: "Configuração",
     title: "Pagamentos e Checkout",
-    description: "Conecte sua conta do Mercado Pago para receber via PIX automático e Cartão de Crédito.",
+    description: "Configure InfinitePay, Mercado Pago ou chave PIX direta para receber do seu jeito.",
     icon: CreditCard,
     accent: "text-emerald-500 bg-emerald-500/10",
   },

@@ -1,9 +1,33 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { supabaseAdmin } from '@/integrations/supabase/client.server';
 import type { BlingProductItem } from './bling';
+import {
+  computeOrderBlingSyncAction,
+  extractBlingBalanceRowStock,
+  parseBlingStockWebhook,
+  resolveDepositStock,
+  verifyBlingWebhookSignature,
+} from './blingStockSync';
 
 type Tokens = { access_token: string; refresh_token: string; expires_in?: number };
-type Connection = { store_id: string; encrypted_tokens: string | null; oauth_state: string | null; oauth_expires_at: string | null };
+type Connection = {
+  store_id: string;
+  encrypted_tokens: string | null;
+  oauth_state: string | null;
+  oauth_expires_at: string | null;
+  bling_company_id?: string | null;
+  default_deposit_id?: number | null;
+  default_deposit_name?: string | null;
+  stock_sync_enabled?: boolean;
+  last_stock_sync_at?: string | null;
+  last_stock_sync_error?: string | null;
+};
+export interface BlingDepositItem {
+  id: number;
+  descricao: string;
+  padrao: boolean;
+  situacao: number;
+}
 type BlingProductDetails = BlingProductItem & {
   midia?: {
     imagens?: {
@@ -36,6 +60,20 @@ function config(storeId: string) {
   if (!credentials?.clientId || !credentials?.clientSecret) throw new Error('A integração precisa ser configurada pelo administrador.');
   return credentials;
 }
+function collectConfiguredClientSecrets(): string[] {
+  const secrets: string[] = [];
+  if (process.env.BLING_CLIENT_SECRET) secrets.push(process.env.BLING_CLIENT_SECRET);
+  if (process.env.BLING_WEBHOOK_SECRET) secrets.push(process.env.BLING_WEBHOOK_SECRET);
+  try {
+    const stores = JSON.parse(process.env.BLING_STORE_CREDENTIALS || '{}') as Record<string, { clientSecret?: string }>;
+    for (const creds of Object.values(stores)) {
+      if (creds?.clientSecret) secrets.push(creds.clientSecret);
+    }
+  } catch {
+    /* ignore malformed legacy env */
+  }
+  return secrets;
+}
 function encryptionKey() {
   const key = Buffer.from(process.env.BLING_TOKEN_ENCRYPTION_KEY || '', 'base64');
   if (key.length !== 32) throw new Error('A integração precisa ser configurada pelo administrador.');
@@ -55,9 +93,23 @@ function decrypt(storeId: string, payload: string): Tokens {
   return JSON.parse(Buffer.concat([cipher.update(data), cipher.final()]).toString('utf8'));
 }
 async function connection(storeId: string): Promise<Connection | null> {
-  const { data, error } = await db().from('bling_connections').select('store_id, encrypted_tokens, oauth_state, oauth_expires_at').eq('store_id', storeId).maybeSingle();
-  if (error) throw new Error('Não foi possível consultar a conexão da loja.');
-  return data;
+  const full = await db()
+    .from('bling_connections')
+    .select('store_id, encrypted_tokens, oauth_state, oauth_expires_at, bling_company_id, default_deposit_id, default_deposit_name, stock_sync_enabled, last_stock_sync_at, last_stock_sync_error')
+    .eq('store_id', storeId)
+    .maybeSingle();
+
+  if (!full.error) return full.data;
+  if (full.error.code === 'PGRST204' || full.error.code === '42703') {
+    const basic = await db()
+      .from('bling_connections')
+      .select('store_id, encrypted_tokens, oauth_state, oauth_expires_at')
+      .eq('store_id', storeId)
+      .maybeSingle();
+    if (basic.error) throw new Error('Não foi possível consultar a conexão da loja.');
+    return basic.data;
+  }
+  throw new Error('Não foi possível consultar a conexão da loja.');
 }
 async function exchange(storeId: string, params: Record<string, string>): Promise<Tokens> {
   const creds = config(storeId);
@@ -79,7 +131,29 @@ export async function getConnectionStatus(storeId: string) {
   const row = await connection(storeId);
   let configured = false;
   try { config(storeId); encryptionKey(); configured = true; } catch { /* status only */ }
-  return { connected: configured && !!row?.encrypted_tokens, configured };
+
+  let linkedProductsCount = 0;
+  if (configured && row?.encrypted_tokens) {
+    const countRes = await db()
+      .from('products')
+      .select('id', { count: 'exact', head: true })
+      .eq('store_id', storeId)
+      .not('bling_product_id', 'is', null);
+    if (!countRes.error && typeof countRes.count === 'number') {
+      linkedProductsCount = countRes.count;
+    }
+  }
+
+  return {
+    connected: configured && !!row?.encrypted_tokens,
+    configured,
+    stockSyncEnabled: row?.stock_sync_enabled !== false,
+    defaultDepositId: row?.default_deposit_id ?? null,
+    defaultDepositName: row?.default_deposit_name ?? null,
+    lastStockSyncAt: row?.last_stock_sync_at ?? null,
+    lastStockSyncError: row?.last_stock_sync_error ?? null,
+    linkedProductsCount,
+  };
 }
 export async function beginConnection(storeId: string) {
   const creds = config(storeId); encryptionKey();
@@ -117,13 +191,28 @@ export async function disconnectConnection(storeId: string) {
   return { disconnected: true };
 }
 
-async function authorizedBlingRequest(storeId: string, path: string) {
+async function authorizedBlingRequest(
+  storeId: string,
+  path: string,
+  init?: { method?: 'GET' | 'POST'; body?: unknown },
+) {
   const row = await connection(storeId);
-  if (!row?.encrypted_tokens) throw new Error('Conecte sua conta do Bling para importar produtos.');
+  if (!row?.encrypted_tokens) throw new Error('Conecte sua conta do Bling para sincronizar.');
   let tokens = decrypt(storeId, row.encrypted_tokens);
-  const request = (token: string) => fetch(`https://api.bling.com.br/Api/v3/${path}`, {
-    signal: AbortSignal.timeout(15000), headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'enable-jwt': '1' },
-  });
+  const method = init?.method || 'GET';
+  const serializedBody = init?.body !== undefined ? JSON.stringify(init.body) : undefined;
+  const request = (token: string) =>
+    fetch(`https://api.bling.com.br/Api/v3/${path}`, {
+      method,
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        'enable-jwt': '1',
+        ...(serializedBody ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(serializedBody ? { body: serializedBody } : {}),
+    });
   let response = await request(tokens.access_token);
   if (response.status === 401) {
     const now = new Date().toISOString();
@@ -248,4 +337,608 @@ export async function loadProductImage(storeId: string, productId: number, fallb
     contentType: null,
     brandName,
   };
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function loadBlingDeposits(storeId: string): Promise<BlingDepositItem[]> {
+  const response = await authorizedBlingRequest(storeId, 'depositos?limite=100');
+  if (!response.ok) {
+    throw new Error(
+      response.status === 429
+        ? 'O Bling limitou as consultas. Tente novamente em instantes.'
+        : 'Não foi possível consultar os depósitos do Bling. Verifique se o escopo de Depósitos/Estoques está autorizado.',
+    );
+  }
+  const payload = await response.json() as { data?: Array<Record<string, any>> };
+  return (payload.data ?? [])
+    .map((d) => ({
+      id: Number(d.id),
+      descricao: String(d.descricao || `Depósito #${d.id}`),
+      padrao: Boolean(d.padrao),
+      situacao: Number(d.situacao ?? 1),
+    }))
+    .filter((d) => Number.isFinite(d.id) && d.id > 0);
+}
+
+export async function ensureDefaultDeposit(storeId: string): Promise<number> {
+  const conn = await connection(storeId);
+  if (conn?.default_deposit_id && conn.default_deposit_id > 0) {
+    return conn.default_deposit_id;
+  }
+
+  const deposits = await loadBlingDeposits(storeId);
+  const chosen = deposits.find((d) => d.padrao && d.situacao === 1)
+    || deposits.find((d) => d.situacao === 1)
+    || deposits[0];
+  if (!chosen) {
+    throw new Error('Nenhum depósito ativo encontrado na conta do Bling.');
+  }
+
+  await db()
+    .from('bling_connections')
+    .update({
+      default_deposit_id: chosen.id,
+      default_deposit_name: chosen.descricao,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('store_id', storeId);
+
+  return chosen.id;
+}
+
+export async function saveBlingSyncSettings(
+  storeId: string,
+  input: {
+    stockSyncEnabled?: boolean;
+    defaultDepositId?: number | null;
+    defaultDepositName?: string | null;
+  },
+) {
+  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  if (typeof input.stockSyncEnabled === 'boolean') {
+    patch.stock_sync_enabled = input.stockSyncEnabled;
+  }
+  if (input.defaultDepositId !== undefined) {
+    patch.default_deposit_id = input.defaultDepositId;
+  }
+  if (input.defaultDepositName !== undefined) {
+    patch.default_deposit_name = input.defaultDepositName;
+  }
+
+  const { error } = await db().from('bling_connections').update(patch).eq('store_id', storeId);
+  if (error) throw new Error('Não foi possível salvar as configurações de sincronização do Bling.');
+  return { saved: true };
+}
+
+async function resolveBlingProductIdBySku(storeId: string, sku: string): Promise<number | null> {
+  const cleanSku = sku.trim();
+  if (!cleanSku) return null;
+  const response = await authorizedBlingRequest(storeId, `produtos?codigos[]=${encodeURIComponent(cleanSku)}&limite=10`);
+  if (!response.ok) return null;
+  const payload = await response.json() as { data?: BlingProductItem[] };
+  const exact = (payload.data ?? []).find(
+    (item) => typeof item.codigo === 'string' && item.codigo.trim().toLowerCase() === cleanSku.toLowerCase(),
+  );
+  return exact?.id ?? null;
+}
+
+export async function linkExistingBlingProductsBySku(storeId: string) {
+  const { data: unlinked, error } = await db()
+    .from('products')
+    .select('id, sku')
+    .eq('store_id', storeId)
+    .is('bling_product_id', null)
+    .not('sku', 'is', null);
+
+  if (error) throw new Error('Não foi possível consultar os produtos da loja para vincular ao Bling.');
+
+  const candidates = (unlinked ?? []).filter((p: any) => typeof p.sku === 'string' && p.sku.trim().length > 0);
+  if (candidates.length === 0) {
+    return { linkedCount: 0, unmatchedCount: 0 };
+  }
+
+  const skuToBlingId = new Map<string, number>();
+  for (let page = 1; page <= 10; page += 1) {
+    const { products, hasMore } = await loadProducts(storeId, page);
+    for (const item of products) {
+      if (typeof item.codigo === 'string' && item.codigo.trim()) {
+        const key = item.codigo.trim().toLowerCase();
+        if (!skuToBlingId.has(key)) skuToBlingId.set(key, item.id);
+      }
+    }
+    if (!hasMore) break;
+  }
+
+  let linkedCount = 0;
+  for (const prod of candidates) {
+    const blingId = skuToBlingId.get(String(prod.sku).trim().toLowerCase());
+    if (!blingId) continue;
+    const { error: updateErr } = await db()
+      .from('products')
+      .update({ bling_product_id: blingId })
+      .eq('id', prod.id)
+      .eq('store_id', storeId);
+    if (!updateErr) linkedCount += 1;
+  }
+
+  return { linkedCount, unmatchedCount: candidates.length - linkedCount };
+}
+
+export async function reconcileOrdersStockWithBling(rawOrderIds: string[]) {
+  const orderIds = Array.from(new Set(rawOrderIds.filter((id) => UUID_REGEX.test(id))));
+  if (orderIds.length === 0) return { processed: 0 };
+
+  const [{ data: orderRows }, { data: existingEvents }] = await Promise.all([
+    db()
+      .from('orders')
+      .select('id, store_id, product_id, payment_status, delivery_status')
+      .in('id', orderIds),
+    db()
+      .from('bling_stock_sync_events')
+      .select('order_id, store_id, product_id, bling_product_id, operation, status')
+      .in('order_id', orderIds)
+      .eq('source', 'vendas164_order'),
+  ]);
+
+  const orderById = new Map<string, { id: string; store_id: string; product_id: string; payment_status: string; delivery_status: string }>(
+    (orderRows ?? []).map((o: any) => [o.id, o]),
+  );
+  const eventsByOrderId = new Map<string, Array<{ store_id: string; product_id: string | null; bling_product_id: number; operation: string; status: string }>>();
+  for (const ev of existingEvents ?? []) {
+    const list = eventsByOrderId.get(ev.order_id) ?? [];
+    list.push(ev);
+    eventsByOrderId.set(ev.order_id, list);
+  }
+
+  const productIds = Array.from(
+    new Set([
+      ...(orderRows ?? []).map((o: any) => o.product_id),
+      ...(existingEvents ?? []).map((e: any) => e.product_id),
+    ].filter(Boolean)),
+  ) as string[];
+
+  const productById = new Map<string, { id: string; store_id: string; sku: string | null; bling_product_id: number | null }>();
+  if (productIds.length > 0) {
+    const { data: prods } = await db()
+      .from('products')
+      .select('id, store_id, sku, bling_product_id')
+      .in('id', productIds);
+    for (const p of prods ?? []) {
+      productById.set(p.id, p);
+    }
+  }
+
+  const storeIds = Array.from(
+    new Set([
+      ...(orderRows ?? []).map((o: any) => o.store_id),
+      ...(existingEvents ?? []).map((e: any) => e.store_id),
+    ].filter(Boolean)),
+  ) as string[];
+
+  const connByStore = new Map<string, Connection>();
+  for (const storeId of storeIds) {
+    const conn = await connection(storeId);
+    if (conn?.encrypted_tokens && conn.stock_sync_enabled !== false) {
+      connByStore.set(storeId, conn);
+    }
+  }
+
+  if (connByStore.size === 0) return { processed: 0 };
+
+  type SyncTaskGroup = {
+    storeId: string;
+    productId: string | null;
+    blingProductId: number;
+    operation: 'S' | 'E';
+    orderIds: string[];
+  };
+  const groups = new Map<string, SyncTaskGroup>();
+
+  for (const orderId of orderIds) {
+    const order = orderById.get(orderId) ?? null;
+    const history = eventsByOrderId.get(orderId) ?? [];
+    const action = computeOrderBlingSyncAction(order, history);
+    if (!action) continue;
+
+    const storeId = order?.store_id ?? history[0]?.store_id;
+    if (!storeId || !connByStore.has(storeId)) continue;
+
+    const productId = order?.product_id ?? history[0]?.product_id ?? null;
+    let blingProductId = (productId ? productById.get(productId)?.bling_product_id : null)
+      ?? history[0]?.bling_product_id
+      ?? null;
+
+    if (!blingProductId && productId) {
+      const prod = productById.get(productId);
+      if (prod?.sku) {
+        const matched = await resolveBlingProductIdBySku(storeId, prod.sku).catch(() => null);
+        if (matched) {
+          blingProductId = matched;
+          prod.bling_product_id = matched;
+          await db().from('products').update({ bling_product_id: matched }).eq('id', productId);
+        }
+      }
+    }
+
+    if (!blingProductId) continue;
+
+    const groupKey = `${storeId}:${blingProductId}:${action}`;
+    const existingGroup = groups.get(groupKey);
+    if (existingGroup) {
+      existingGroup.orderIds.push(orderId);
+    } else {
+      groups.set(groupKey, {
+        storeId,
+        productId,
+        blingProductId,
+        operation: action,
+        orderIds: [orderId],
+      });
+    }
+  }
+
+  let processed = 0;
+
+  for (const group of groups.values()) {
+    const acquiredOrderIds: string[] = [];
+    for (const orderId of group.orderIds) {
+      const { error: insertErr } = await db()
+        .from('bling_stock_sync_events')
+        .insert({
+          store_id: group.storeId,
+          product_id: group.productId,
+          bling_product_id: group.blingProductId,
+          order_id: orderId,
+          source: 'vendas164_order',
+          operation: group.operation,
+          quantity: 1,
+          status: 'pending',
+        });
+      if (!insertErr) {
+        acquiredOrderIds.push(orderId);
+      }
+    }
+
+    if (acquiredOrderIds.length === 0) continue;
+
+    const nowIso = new Date().toISOString();
+    try {
+      const depositId = await ensureDefaultDeposit(group.storeId);
+      const obsLabel = group.operation === 'S'
+        ? `Reserva Vendas 1:64 (${acquiredOrderIds.length} un.)`
+        : `Estorno cancelamento Vendas 1:64 (${acquiredOrderIds.length} un.)`;
+
+      const response = await authorizedBlingRequest(group.storeId, 'estoques', {
+        method: 'POST',
+        body: {
+          produto: { id: group.blingProductId },
+          deposito: { id: depositId },
+          operacao: group.operation,
+          quantidade: acquiredOrderIds.length,
+          observacoes: obsLabel,
+        },
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => '');
+        throw new Error(`HTTP ${response.status}: ${errBody.slice(0, 180) || 'Falha ao atualizar estoque no Bling.'}`);
+      }
+
+      await Promise.all([
+        db()
+          .from('bling_stock_sync_events')
+          .update({ status: 'sent', updated_at: nowIso })
+          .in('order_id', acquiredOrderIds)
+          .eq('status', 'pending'),
+        db()
+          .from('bling_connections')
+          .update({ last_stock_sync_at: nowIso, last_stock_sync_error: null })
+          .eq('store_id', group.storeId),
+      ]);
+      processed += acquiredOrderIds.length;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Erro desconhecido ao sincronizar com o Bling.';
+      await Promise.all([
+        db()
+          .from('bling_stock_sync_events')
+          .update({ status: 'failed', error_message: message.slice(0, 300), updated_at: nowIso })
+          .in('order_id', acquiredOrderIds)
+          .eq('status', 'pending'),
+        db()
+          .from('bling_connections')
+          .update({ last_stock_sync_error: message.slice(0, 300) })
+          .eq('store_id', group.storeId),
+      ]);
+    }
+  }
+
+  return { processed };
+}
+
+export async function syncStoreStockFromBling(
+  storeId: string,
+  options: { linkBySku?: boolean; retryFailedOutbound?: boolean } = {},
+) {
+  const conn = await connection(storeId);
+  if (!conn?.encrypted_tokens) {
+    throw new Error('Conecte sua conta do Bling para sincronizar o estoque.');
+  }
+
+  let linkedCount = 0;
+  if (options.linkBySku !== false) {
+    const linkResult = await linkExistingBlingProductsBySku(storeId);
+    linkedCount = linkResult.linkedCount;
+  }
+
+  let retriedOrdersCount = 0;
+  if (options.retryFailedOutbound) {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: failedRows } = await db()
+      .from('bling_stock_sync_events')
+      .select('order_id')
+      .eq('store_id', storeId)
+      .eq('source', 'vendas164_order')
+      .eq('status', 'failed')
+      .gte('created_at', since)
+      .not('order_id', 'is', null)
+      .limit(100);
+    const failedOrderIds = (failedRows ?? []).map((r: any) => r.order_id).filter(Boolean);
+    if (failedOrderIds.length > 0) {
+      const retryRes = await reconcileOrdersStockWithBling(failedOrderIds);
+      retriedOrdersCount = retryRes.processed;
+    }
+  }
+
+  const { data: linkedProducts, error: prodsErr } = await db()
+    .from('products')
+    .select('id, stock, bling_product_id')
+    .eq('store_id', storeId)
+    .not('bling_product_id', 'is', null);
+
+  if (prodsErr) throw new Error('Não foi possível consultar os produtos vinculados ao Bling.');
+
+  const productsList = (linkedProducts ?? []) as Array<{ id: string; stock: number; bling_product_id: number }>;
+  if (productsList.length === 0) {
+    return { linkedCount, checkedCount: 0, updatedCount: 0, retriedOrdersCount };
+  }
+
+  const pendingSince = new Date(Date.now() - 30 * 1000).toISOString();
+  const { data: pendingOutbound } = await db()
+    .from('bling_stock_sync_events')
+    .select('bling_product_id')
+    .eq('store_id', storeId)
+    .eq('source', 'vendas164_order')
+    .eq('status', 'pending')
+    .gte('created_at', pendingSince);
+  const inFlightBlingIds = new Set((pendingOutbound ?? []).map((r: any) => Number(r.bling_product_id)));
+
+  const depositId = conn.default_deposit_id ?? null;
+  const blingStockByProductId = new Map<number, number>();
+  const uniqueBlingIds = Array.from(new Set(productsList.map((p) => Number(p.bling_product_id))));
+
+  for (let offset = 0; offset < uniqueBlingIds.length; offset += 50) {
+    const chunk = uniqueBlingIds.slice(offset, offset + 50);
+    const params = new URLSearchParams();
+    for (const id of chunk) params.append('idsProdutos[]', String(id));
+    if (depositId) params.append('depositos[]', String(depositId));
+
+    const response = await authorizedBlingRequest(storeId, `estoques/saldos?${params.toString()}`);
+    if (!response.ok) {
+      throw new Error(
+        response.status === 429
+          ? 'O Bling limitou as consultas. Tente novamente em instantes.'
+          : 'Não foi possível consultar os saldos de estoque no Bling.',
+      );
+    }
+
+    const payload = await response.json() as { data?: unknown[] };
+    for (const row of payload.data ?? []) {
+      const parsed = extractBlingBalanceRowStock(row, depositId);
+      if (parsed) {
+        blingStockByProductId.set(parsed.blingProductId, parsed.stock);
+      }
+    }
+  }
+
+  let updatedCount = 0;
+  const nowIso = new Date().toISOString();
+
+  for (const product of productsList) {
+    const blingId = Number(product.bling_product_id);
+    if (inFlightBlingIds.has(blingId)) continue;
+    const targetStock = blingStockByProductId.get(blingId);
+    if (targetStock === undefined || targetStock === product.stock) continue;
+
+    const { error: updErr } = await db()
+      .from('products')
+      .update({ stock: targetStock })
+      .eq('id', product.id)
+      .eq('store_id', storeId);
+
+    if (!updErr) {
+      updatedCount += 1;
+      await db().from('bling_stock_sync_events').insert({
+        store_id: storeId,
+        product_id: product.id,
+        bling_product_id: blingId,
+        source: 'bling_manual_sync',
+        operation: 'B',
+        quantity: 0,
+        resulting_stock: targetStock,
+        status: 'applied',
+      });
+    }
+  }
+
+  await db()
+    .from('bling_connections')
+    .update({ last_stock_sync_at: nowIso, last_stock_sync_error: null })
+    .eq('store_id', storeId);
+
+  return {
+    linkedCount,
+    checkedCount: productsList.length,
+    updatedCount,
+    retriedOrdersCount,
+  };
+}
+
+export async function processBlingStockWebhook(rawBody: string, signatureHeader: string | null) {
+  const secrets = collectConfiguredClientSecrets();
+  if (!verifyBlingWebhookSignature(rawBody, signatureHeader, secrets)) {
+    throw new Error('Assinatura do webhook do Bling inválida.');
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    throw new Error('Payload JSON inválido.');
+  }
+
+  const parsed = parseBlingStockWebhook(payload);
+  if (!parsed) {
+    return { ok: true, ignored: true };
+  }
+
+  if (parsed.eventId) {
+    const { data: existingEvent } = await db()
+      .from('bling_stock_sync_events')
+      .select('id')
+      .eq('bling_event_id', parsed.eventId)
+      .maybeSingle();
+    if (existingEvent) {
+      return { ok: true, deduplicated: true };
+    }
+  }
+
+  let { data: matchedProducts } = await db()
+    .from('products')
+    .select('id, store_id, stock, bling_product_id')
+    .eq('bling_product_id', parsed.blingProductId);
+
+  if ((!matchedProducts || matchedProducts.length === 0) && parsed.sku) {
+    const { data: skuMatches } = await db()
+      .from('products')
+      .select('id, store_id, stock, bling_product_id, sku')
+      .eq('sku', parsed.sku);
+    if (skuMatches && skuMatches.length > 0) {
+      matchedProducts = skuMatches;
+    }
+  }
+
+  if (!matchedProducts || matchedProducts.length === 0) {
+    return { ok: true, ignored: true, reason: 'product_not_linked' };
+  }
+
+  const storeIds = Array.from(new Set(matchedProducts.map((p: any) => p.store_id as string)));
+  const { data: conns } = await db()
+    .from('bling_connections')
+    .select('store_id, encrypted_tokens, bling_company_id, default_deposit_id, stock_sync_enabled')
+    .in('store_id', storeIds);
+
+  const connByStore = new Map<string, Partial<Connection>>();
+  for (const c of conns ?? []) {
+    if (!c.encrypted_tokens || c.stock_sync_enabled === false) continue;
+    if (parsed.companyId && c.bling_company_id && c.bling_company_id !== parsed.companyId) continue;
+    connByStore.set(c.store_id, c);
+  }
+
+  const nowIso = new Date().toISOString();
+  const pendingSince = new Date(Date.now() - 30 * 1000).toISOString();
+  let updatedCount = 0;
+
+  for (const prod of matchedProducts as Array<{ id: string; store_id: string; stock: number; bling_product_id: number | null }>) {
+    const conn = connByStore.get(prod.store_id);
+    if (!conn) continue;
+
+    if (parsed.companyId && !conn.bling_company_id) {
+      await db()
+        .from('bling_connections')
+        .update({ bling_company_id: parsed.companyId })
+        .eq('store_id', prod.store_id);
+    }
+
+    if (!prod.bling_product_id) {
+      await db()
+        .from('products')
+        .update({ bling_product_id: parsed.blingProductId })
+        .eq('id', prod.id);
+    }
+
+    const { data: activeOutbound } = await db()
+      .from('bling_stock_sync_events')
+      .select('id')
+      .eq('store_id', prod.store_id)
+      .eq('bling_product_id', parsed.blingProductId)
+      .eq('source', 'vendas164_order')
+      .eq('status', 'pending')
+      .gte('created_at', pendingSince)
+      .limit(1);
+
+    if (activeOutbound && activeOutbound.length > 0) {
+      continue;
+    }
+
+    const newStock = resolveDepositStock(parsed, conn.default_deposit_id);
+    if (newStock === null) continue;
+
+    if (newStock !== prod.stock) {
+      const { error: updErr } = await db()
+        .from('products')
+        .update({ stock: newStock })
+        .eq('id', prod.id)
+        .eq('store_id', prod.store_id);
+      if (!updErr) updatedCount += 1;
+    }
+
+    await Promise.all([
+      db().from('bling_stock_sync_events').insert({
+        store_id: prod.store_id,
+        product_id: prod.id,
+        bling_product_id: parsed.blingProductId,
+        source: 'bling_webhook',
+        operation: 'B',
+        quantity: 0,
+        resulting_stock: newStock,
+        bling_event_id: parsed.eventId,
+        status: 'applied',
+      }),
+      db()
+        .from('bling_connections')
+        .update({ last_stock_sync_at: nowIso, last_stock_sync_error: null })
+        .eq('store_id', prod.store_id),
+    ]);
+  }
+
+  return { ok: true, updatedCount };
+}
+
+export async function syncAllConnectedStoresFromBling() {
+  const { data: conns, error } = await db()
+    .from('bling_connections')
+    .select('store_id')
+    .not('encrypted_tokens', 'is', null)
+    .eq('stock_sync_enabled', true);
+
+  if (error) throw new Error('Não foi possível listar lojas conectadas ao Bling.');
+
+  const results: Array<{ storeId: string; updatedCount?: number; error?: string }> = [];
+  for (const row of conns ?? []) {
+    const storeId = row.store_id as string;
+    try {
+      const res = await syncStoreStockFromBling(storeId, { linkBySku: false, retryFailedOutbound: true });
+      results.push({ storeId, updatedCount: res.updatedCount });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Erro desconhecido';
+      await db()
+        .from('bling_connections')
+        .update({ last_stock_sync_error: message.slice(0, 300) })
+        .eq('store_id', storeId);
+      results.push({ storeId, error: message });
+    }
+  }
+
+  return { storesProcessed: results.length, results };
 }
