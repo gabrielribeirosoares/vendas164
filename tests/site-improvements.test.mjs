@@ -260,3 +260,82 @@ test("seller dashboard has activation checklist, mobile quick nav, sidebar badge
   assert.doesNotMatch(vendedor, /Carregando…/);
   assert.match(vendedor, /Link da loja:/);
 });
+
+test("show_out_of_stock controls zero-stock visibility in catalog_page and storefront settings", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      CREATE ROLE anon;
+      CREATE ROLE authenticated;
+      CREATE TABLE public.stores (
+        id uuid PRIMARY KEY,
+        name text NOT NULL,
+        wheels_enabled boolean NOT NULL DEFAULT false
+      );
+      CREATE TABLE public.products (
+        id uuid PRIMARY KEY,
+        store_id uuid NOT NULL REFERENCES public.stores(id),
+        model text NOT NULL,
+        brand text NOT NULL,
+        scale text NOT NULL DEFAULT '1:64',
+        price numeric NOT NULL DEFAULT 100,
+        stock integer NOT NULL DEFAULT 0,
+        is_open boolean NOT NULL DEFAULT true,
+        release_date text,
+        down_payment_amount numeric DEFAULT 0,
+        payment_deadline_date text,
+        payment_deadline_hours integer DEFAULT 0,
+        product_kind text NOT NULL DEFAULT 'miniatura',
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+    `);
+
+    const migrationSql = await readFile("supabase/migrations/20261218135000_store_show_out_of_stock.sql", "utf8");
+    await db.exec(migrationSql);
+
+    await db.exec(`
+      INSERT INTO public.stores (id, name, show_out_of_stock) VALUES
+        ('10000000-0000-4000-8000-000000000001', 'Loja Mostra Esgotados', true),
+        ('10000000-0000-4000-8000-000000000002', 'Loja Oculta Esgotados', false);
+
+      INSERT INTO public.products (id, store_id, model, brand, stock, is_open) VALUES
+        ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Skyline R34', 'Mini GT', 3, true),
+        ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'Supra MK4', 'Mini GT', 0, true),
+        ('20000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000002', 'Skyline R34', 'Mini GT', 3, true),
+        ('20000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000002', 'Supra MK4', 'Mini GT', 0, true);
+    `);
+
+    const showAllRes = await db.query(
+      "SELECT public.catalog_page('10000000-0000-4000-8000-000000000001'::uuid, '', 'all', 'all', 'all', false, 'recent', 1, 12) AS res"
+    );
+    assert.equal(showAllRes.rows[0].res.total, 2);
+
+    const filterInStockRes = await db.query(
+      "SELECT public.catalog_page('10000000-0000-4000-8000-000000000001'::uuid, '', 'all', 'all', 'all', true, 'recent', 1, 12) AS res"
+    );
+    assert.equal(filterInStockRes.rows[0].res.total, 1);
+
+    const hideZeroRes = await db.query(
+      "SELECT public.catalog_page('10000000-0000-4000-8000-000000000002'::uuid, '', 'all', 'all', 'all', false, 'recent', 1, 12) AS res"
+    );
+    assert.equal(hideZeroRes.rows[0].res.total, 1);
+    assert.equal(hideZeroRes.rows[0].res.products[0].model, "Skyline R34");
+  } finally {
+    await db.close();
+  }
+
+  const [storeSettings, lojaSlug, customizations, productManager] = await Promise.all([
+    readFile("src/components/vendedor/StoreSettings.tsx", "utf8"),
+    readFile("src/routes/loja.$slug.tsx", "utf8"),
+    readFile("src/lib/storeCustomizations.ts", "utf8"),
+    readFile("src/components/vendedor/ProductManager.tsx", "utf8"),
+  ]);
+
+  assert.match(customizations, /export function getStoreShowOutOfStock/);
+  assert.match(customizations, /export function saveStoreShowOutOfStock/);
+  assert.match(storeSettings, /show_out_of_stock/);
+  assert.match(storeSettings, /Exibir produtos com estoque zerado na vitrine/);
+  assert.match(lojaSlug, /getStoreShowOutOfStock/);
+  assert.match(lojaSlug, /_in_stock:\s*!storeShowsOutOfStock \|\| onlyInStock/);
+  assert.doesNotMatch(productManager, /is_open:\s*newStock\s*>\s*0\s*\?\s*product\.is_open\s*:\s*false/);
+});

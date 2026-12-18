@@ -380,6 +380,7 @@ export type Database = {
           whatsapp_number: string | null
           banner_text?: string | null
           stock_display_threshold?: number | null
+          show_out_of_stock?: boolean | null
           custom_brands?: string[] | null
           whatsapp_template?: string | null
         }
@@ -403,6 +404,7 @@ export type Database = {
           whatsapp_number?: string | null
           banner_text?: string | null
           stock_display_threshold?: number | null
+          show_out_of_stock?: boolean | null
           custom_brands?: string[] | null
           whatsapp_template?: string | null
         }
@@ -426,6 +428,7 @@ export type Database = {
           whatsapp_number?: string | null
           banner_text?: string | null
           stock_display_threshold?: number | null
+          show_out_of_stock?: boolean | null
           custom_brands?: string[] | null
           whatsapp_template?: string | null
         }
