@@ -7,16 +7,16 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/termos")({
   head: () => ({
     meta: [
-      { title: "Termos de Uso — Vendas 164" },
+      { title: "Termos de Uso — Vendas 1:64" },
       {
         name: "description",
         content:
-          "Termos e condições de uso da plataforma Vendas 164 para lojistas e colecionadores de miniaturas 1/64.",
+          "Termos e condições de uso da plataforma Vendas 1:64 para lojistas e colecionadores de miniaturas 1/64.",
       },
-      { property: "og:title", content: "Termos de Uso — Vendas 164" },
+      { property: "og:title", content: "Termos de Uso — Vendas 1:64" },
       {
         property: "og:description",
-        content: "Termos e condições de uso da plataforma Vendas 164.",
+        content: "Termos e condições de uso da plataforma Vendas 1:64.",
       },
     ],
     links: [
@@ -28,7 +28,7 @@ export const Route = createFileRoute("/termos")({
         children: JSON.stringify({
           "@context": "https://schema.org",
           "@type": "WebPage",
-          "name": "Termos de Uso — Vendas 164",
+          "name": "Termos de Uso — Vendas 1:64",
           "url": "https://vendas164.com.br/termos",
           "datePublished": "2025-01-15T00:00:00-03:00",
           "dateModified": "2026-07-26T00:00:00-03:00",
@@ -83,7 +83,7 @@ function TermosDeUso() {
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Termos e Condições de Uso</h1>
             <p className="text-sm text-muted-foreground">
-              Estes Termos de Uso regem o acesso e a utilização da plataforma Vendas 164 por lojistas, vendedores e compradores de miniaturas colecionáveis.
+              Estes Termos de Uso regem o acesso e a utilização da plataforma Vendas 1:64 por lojistas, vendedores e compradores de miniaturas colecionáveis.
             </p>
           </div>
 
@@ -94,7 +94,7 @@ function TermosDeUso() {
                 <Scale className="size-4 text-primary shrink-0" /> 1. Aceitação dos Termos
               </h2>
               <p className="text-muted-foreground text-xs sm:text-sm">
-                Ao acessar ou utilizar a plataforma Vendas 164, você declara que leu, compreendeu e concorda expressamente com estes Termos de Uso e com a nossa Política de Privacidade (LGPD). Caso não concorde com qualquer disposição aqui prevista, solicitamos que não utilize os serviços.
+                Ao acessar ou utilizar a plataforma Vendas 1:64, você declara que leu, compreendeu e concorda expressamente com estes Termos de Uso e com a nossa Política de Privacidade (LGPD). Caso não concorde com qualquer disposição aqui prevista, solicitamos que não utilize os serviços.
               </p>
             </section>
 
@@ -103,7 +103,7 @@ function TermosDeUso() {
                 <ShieldCheck className="size-4 text-primary shrink-0" /> 2. Descrição do Serviço
               </h2>
               <p className="text-muted-foreground text-xs sm:text-sm">
-                O Vendas 164 é uma plataforma de software como serviço (SaaS) destinada à organização, gestão e acompanhamento de reservas, pré-vendas, estoques e envios de miniaturas colecionáveis (escala 1/64 e correlatas) entre lojistas independentes e seus respectivos clientes.
+                O Vendas 1:64 é uma plataforma de software como serviço (SaaS) destinada à organização, gestão e acompanhamento de reservas, pré-vendas, estoques e envios de miniaturas colecionáveis (escala 1/64 e correlatas) entre lojistas independentes e seus respectivos clientes.
               </p>
             </section>
 
@@ -144,7 +144,7 @@ function TermosDeUso() {
                 <Scale className="size-4 text-primary shrink-0" /> 6. Propriedade Intelectual e Limitação de Responsabilidade
               </h2>
               <p className="text-muted-foreground text-xs sm:text-sm">
-                Todas as marcas, marcas registradas e nomes de produtos mencionados (como Hot Wheels, Mini GT, Kaido House, Inno64, etc.) pertencem aos seus respectivos proprietários e são utilizados nesta plataforma exclusivamente para fins de identificação e catalogação de miniaturas colecionáveis. O Vendas 164 atua como provedor de tecnologia de intermediação de gestão de reservas e não responde por divergências comerciais diretas entre lojista e comprador.
+                Todas as marcas, marcas registradas e nomes de produtos mencionados (como Hot Wheels, Mini GT, Kaido House, Inno64, etc.) pertencem aos seus respectivos proprietários e são utilizados nesta plataforma exclusivamente para fins de identificação e catalogação de miniaturas colecionáveis. O Vendas 1:64 atua como provedor de tecnologia de intermediação de gestão de reservas e não responde por divergências comerciais diretas entre lojista e comprador.
               </p>
             </section>
 

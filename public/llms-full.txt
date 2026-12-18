@@ -6,7 +6,7 @@
 
 ## 1. Visão Geral
 
-O **Vendas 164** é uma plataforma SaaS (Software como Serviço) criada especificamente para o mercado de miniaturas colecionáveis em escala 1:64 no Brasil. A plataforma conecta lojistas independentes a colecionadores, oferecendo um conjunto completo de ferramentas para:
+O **Vendas 1:64** é uma plataforma SaaS (Software como Serviço) criada especificamente para o mercado de miniaturas colecionáveis em escala 1:64 no Brasil. A plataforma conecta lojistas independentes a colecionadores, oferecendo um conjunto completo de ferramentas para:
 
 - Gerenciar pré-vendas e reservas de miniaturas
 - Controlar estoque e unidades disponíveis por modelo

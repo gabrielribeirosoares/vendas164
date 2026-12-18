@@ -31,16 +31,16 @@ import { StoreView } from "./loja.$slug";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Vendas 164 — Pré-vendas e Reservas de Miniaturas 1/64" },
+      { title: "Vendas 1:64 — Pré-vendas e Pronta Entrega de Miniaturas" },
       {
         name: "description",
         content:
-          "Gerencie pré-vendas, estoque, sinais e saldos de miniaturas colecionáveis. Lojistas vendem, colecionadores acompanham cada reserva.",
+          "Gerencie pré-vendas e pronta entrega, estoque e pagamentos de miniaturas colecionáveis, do jeito que você já trabalha. Lojistas vendem, colecionadores acompanham cada reserva.",
       },
-      { property: "og:title", content: "Vendas 164 — Pré-vendas de miniaturas" },
+      { property: "og:title", content: "Vendas 1:64 — Pré-venda e pronta entrega de miniaturas" },
       {
         property: "og:description",
-        content: "Pré-vendas, controle de reservas e financeiro para lojas de carros em miniatura.",
+        content: "Pré-venda e pronta entrega, controle de reservas e financeiro para lojas de carros em miniatura.",
       },
     ],
     links: [
@@ -52,7 +52,7 @@ export const Route = createFileRoute("/")({
         children: JSON.stringify({
           "@context": "https://schema.org",
           "@type": "WebSite",
-          "name": "Vendas 164",
+          "name": "Vendas 1:64",
           "url": "https://vendas164.com.br/"
         })
       },
@@ -61,7 +61,7 @@ export const Route = createFileRoute("/")({
         children: JSON.stringify({
           "@context": "https://schema.org",
           "@type": "Organization",
-          "name": "Vendas 164",
+          "name": "Vendas 1:64",
           "url": "https://vendas164.com.br/",
           "logo": "https://vendas164.com.br/og-image.jpg",
           "sameAs": [
@@ -74,7 +74,7 @@ export const Route = createFileRoute("/")({
         children: JSON.stringify({
           "@context": "https://schema.org",
           "@type": "WebPage",
-          "name": "Vendas 164 — Pré-vendas e Reservas de Miniaturas 1/64",
+          "name": "Vendas 1:64 — Pré-vendas e Pronta Entrega de Miniaturas",
           "url": "https://vendas164.com.br/",
           "datePublished": "2025-01-15T00:00:00-03:00",
           "dateModified": "2026-08-30T00:00:00-03:00"
@@ -103,10 +103,10 @@ export const Route = createFileRoute("/")({
           "mainEntity": [
             {
               "@type": "Question",
-              "name": "Como funciona o Vendas 164?",
+              "name": "Como funciona o Vendas 1:64?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "O lojista cadastra o lançamento com foto, preço e unidades disponíveis. Depois compartilha o link com seus colecionadores. O cliente escolhe a quantidade, paga o sinal via PIX e garante a reserva. Quando o lote chegar, o lojista notifica o comprador para receber o saldo restante."
+                "text": "O lojista cadastra o lançamento ou o item de pronta entrega com foto, preço e unidades disponíveis e compartilha o link com seus colecionadores. O cliente escolhe a quantidade e reserva pelo link. O pagamento segue a regra do lojista: sinal no PIX, valor total ou pagamento na chegada, sempre no prazo que o lojista definir."
               }
             },
             {
@@ -119,18 +119,18 @@ export const Route = createFileRoute("/")({
             },
             {
               "@type": "Question",
-              "name": "Como o colecionador paga o sinal?",
+              "name": "Preciso cobrar sinal para usar?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "O pagamento do sinal é feito via PIX com código copia e cola direto para o lojista."
+                "text": "Não. Você mantém sua forma de trabalho: com sinal, sem sinal ou 100% na chegada. Quando há pagamento via PIX, é copia e cola direto para você, sem intermediários."
               }
             },
             {
               "@type": "Question",
-              "name": "O que acontece se eu não pagar o sinal no prazo?",
+              "name": "O que acontece se o colecionador não pagar no prazo?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Se o comprador não confirmar o pagamento do sinal até a data limite configurada pelo lojista (ex: 24h), a vaga é liberada automaticamente para outro colecionador."
+                "text": "Se o comprador não pagar até a data limite que o lojista definiu, o sistema libera a vaga automaticamente para outro colecionador."
               }
             }
           ]
@@ -163,11 +163,11 @@ function Home() {
                 </Badge>
                 
                 <h1 className="text-4xl font-extrabold leading-[1.1] md:text-5xl tracking-tight">
-                  Pré-vendas de miniaturas sem planilha.
+                  Pré-venda e pronta entrega de miniaturas, sem planilha.
                 </h1>
                 
                 <p className="max-w-lg text-base md:text-lg text-muted-foreground leading-relaxed">
-                  Cadastre unidades de pré-venda, garanta o recebimento do sinal via PIX, controle prazos automáticos de 24h e notifique seus colecionadores em 1 clique.
+                  Cadastre as unidades, receba do jeito que você já trabalha — com ou sem sinal no PIX —, defina o prazo de pagamento e notifique seus colecionadores em 1 clique. Não pagou no seu prazo, a vaga libera.
                 </p>
                 
                 <div className="flex flex-wrap gap-3.5 pt-2">
@@ -222,7 +222,7 @@ function Home() {
                 Recursos Principais
               </Badge>
               <h2 className="text-3xl font-bold tracking-tight md:text-4xl">
-                Tudo o que você precisa para gerenciar pré-vendas com excelência
+                Tudo o que você precisa para gerenciar pré-vendas e pronta entrega
               </h2>
               <p className="mt-3 text-muted-foreground">
                 Elimine planilhas manuais, evite o descontrole de reservas e mantenha seus colecionadores sempre informados.
@@ -233,23 +233,23 @@ function Home() {
               {[
                 {
                   icon: Package,
-                  title: "Unidades & Estoque em Pré-Venda",
-                  text: "Defina o limite exato de unidades disponíveis para reserva em cada modelo 1/64. Evite overselling e mantenha o controle de peças restantes em tempo real.",
+                  title: "Unidades & Estoque",
+                  text: "Defina o limite exato de unidades disponíveis em cada modelo 1:64, na pré-venda ou na pronta entrega. Evite overselling e mantenha o controle de peças restantes em tempo real.",
                 },
                 {
                   icon: Clock,
-                  title: "Prazos & Cronômetro de Sinal",
-                  text: "Defina uma data limite para confirmação do sinal. Caso o comprador não confirme até a data estipulada, a vaga é liberada automaticamente.",
+                  title: "Prazo definido por você",
+                  text: "Você define o prazo de pagamento — do sinal, do saldo ou do valor total na chegada. Se o comprador não pagar até a data que você estipulou, a vaga é liberada automaticamente.",
                 },
                 {
                   icon: Wallet,
                   title: "Gestão Financeira & Saldo a Receber",
-                  text: "Acompanhe faturamento projetado, valor já arrecadado em sinais e quanto você tem a receber assim que as miniaturas desembarcarem.",
+                  text: "Acompanhe faturamento projetado, o que já entrou e quanto falta receber, na pré-venda e na pronta entrega.",
                 },
                 {
                   icon: MessageSquare,
                   title: "Mensagens & Cobrança no WhatsApp",
-                  text: "Envie lembretes de expiração de sinal e avisos de chegada da miniatura com mensagens formatadas contendo dados do pedido e chave PIX.",
+                  text: "Envie lembretes de prazo e avisos de chegada da miniatura com mensagens formatadas contendo dados do pedido e chave PIX.",
                 },
                 {
                   icon: Share2,
@@ -286,7 +286,7 @@ function Home() {
                   <TrendingUp className="size-3.5 mr-1" /> Retorno Garantido (ROI)
                 </Badge>
                 <h2 className="text-3xl md:text-4xl font-extrabold tracking-tight">
-                  Por que o Vendas 164 se paga no primeiro lote?
+                  Por que o Vendas 1:64 se paga no primeiro lote?
                 </h2>
                 <p className="text-sm text-muted-foreground leading-relaxed">
                   Não veja o software como custo. Veja como uma ferramenta que estanca o prejuízo de miniaturas encalhadas por desistência.
@@ -298,7 +298,7 @@ function Home() {
                 <div className="rounded-3xl border border-destructive/30 bg-destructive/5 p-6 sm:p-8 space-y-4">
                   <div className="flex items-center gap-2.5 text-destructive font-bold text-lg">
                     <XCircle className="size-6 shrink-0" />
-                    <span>Sem o Vendas 164 (WhatsApp & Caderno)</span>
+                    <span>Sem o Vendas 1:64 (WhatsApp & Caderno)</span>
                   </div>
                   <ul className="space-y-3 text-xs sm:text-sm text-muted-foreground">
                     <li className="flex items-start gap-2">
@@ -316,20 +316,20 @@ function Home() {
                   </ul>
                 </div>
 
-                {/* Com o Vendas 164 */}
+                {/* Com o Vendas 1:64 */}
                 <div className="rounded-3xl border border-emerald-500/40 bg-emerald-500/5 p-6 sm:p-8 space-y-4 shadow-lg shadow-emerald-500/5">
                   <div className="flex items-center gap-2.5 text-emerald-600 font-bold text-lg">
                     <CheckCircle2 className="size-6 shrink-0" />
-                    <span>Com o Vendas 164 (Automatizado)</span>
+                    <span>Com o Vendas 1:64 (Automatizado)</span>
                   </div>
                   <ul className="space-y-3 text-xs sm:text-sm text-foreground">
                     <li className="flex items-start gap-2">
                       <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
-                      <span><strong>Sinal pago antecipadamente no PIX:</strong> Quem reserva tem compromisso financeiro real.</span>
+                      <span><strong>Pagamento do seu jeito:</strong> com sinal no PIX, valor total ou 100% na chegada — a plataforma se adapta à sua regra, não o contrário.</span>
                     </li>
                     <li className="flex items-start gap-2">
                       <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
-                      <span><strong>Vagas liberadas em 24h:</strong> Se não pagar o sinal no prazo, outro comprador da fila assume a vaga.</span>
+                      <span><strong>Vaga liberada no seu prazo:</strong> não pagou até a data que você definiu, o próximo da fila assume.</span>
                     </li>
                     <li className="flex items-start gap-2">
                       <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
@@ -375,9 +375,9 @@ function Home() {
                     <ul className="space-y-2.5 text-xs text-muted-foreground pt-2">
                       {[
                         "Até 100 colecionadores vinculados",
-                        "Pré-vendas e lançamentos ILIMITADOS",
-                        "Controle de sinal automático via PIX",
-                        "Prazos com cronômetro de 24h",
+                        "Pré-vendas, pronta entrega e lançamentos ILIMITADOS",
+                        "Controle de pagamento via PIX, com ou sem sinal",
+                        "Prazo de pagamento definido por você, com liberação automática da vaga",
                         "Mensagens prontas para WhatsApp",
                         "14 dias de teste grátis inclusos",
                       ].map((item, i) => (
@@ -423,7 +423,7 @@ function Home() {
                         "Lançamentos e pedidos ILIMITADOS",
                         "Controle financeiro de lucros e custos",
                         "Personalização de logotipo, cores e banner",
-                        "Recuperação automática de vagas por falta de sinal",
+                        "Recuperação automática de vagas por falta de pagamento no prazo",
                         "Suporte prioritário via WhatsApp",
                       ].map((item, i) => (
                         <li key={i} className="flex items-center gap-2 font-medium">
@@ -503,20 +503,20 @@ function Home() {
               <div className="space-y-3">
                 {[
                   {
-                    q: "Como funciona o Vendas 164?",
-                    a: "O lojista cadastra o lançamento com foto, preço e unidades disponíveis. Depois compartilha o link com seus colecionadores. O cliente escolhe a quantidade, paga o sinal via PIX e garante a reserva. Quando o lote chegar, o lojista notifica o comprador para receber o saldo restante.",
+                    q: "Como funciona o Vendas 1:64?",
+                    a: "O lojista cadastra o lançamento ou o item de pronta entrega com foto, preço e unidades disponíveis e compartilha o link com seus colecionadores. O cliente escolhe a quantidade e reserva pelo link. O pagamento segue a regra do lojista: sinal no PIX, valor total ou pagamento na chegada, sempre no prazo que o lojista definir.",
                   },
                   {
                     q: "Preciso pagar para usar a plataforma?",
                     a: "Para colecionadores, a plataforma é 100% gratuita. Para lojistas, oferecemos 14 dias de teste grátis sem cartão. Os planos são baseados na quantidade de clientes: até 100 clientes (R$ 150/mês), de 100 a 300 clientes (R$ 210/mês) e de 300 a 700 clientes (R$ 280/mês).",
                   },
                   {
-                    q: "Como o colecionador paga o sinal?",
-                    a: "O pagamento do sinal é feito via PIX com código copia e cola diretamente na conta do lojista, sem intermediários ou taxas abusivas.",
+                    q: "Preciso cobrar sinal para usar?",
+                    a: "Não. Você mantém sua forma de trabalho: com sinal, sem sinal ou 100% na chegada. Quando há pagamento via PIX, é copia e cola direto para você, sem intermediários.",
                   },
                   {
-                    q: "O que acontece se o cliente não pagar o sinal no prazo?",
-                    a: "Se o comprador não confirmar o pagamento do sinal até a data/hora limite configurada pelo lojista (ex: 24h), o sistema libera a vaga automaticamente para outro colecionador.",
+                    q: "O que acontece se o colecionador não pagar no prazo?",
+                    a: "Se o comprador não pagar até a data limite que o lojista definiu, o sistema libera a vaga automaticamente para outro colecionador.",
                   },
                   {
                     q: "Quais marcas de miniaturas posso cadastrar?",
