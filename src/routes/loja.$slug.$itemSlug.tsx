@@ -1,9 +1,9 @@
 import { ProductVariantSelector } from "@/components/store/ProductVariantSelector";
 import { getColorVariants, getVariantPricingProduct } from "@/lib/productVariants";
-import { type CSSProperties, useEffect, useState, useMemo } from "react";
+import { type CSSProperties, useEffect, useState, useMemo, useRef } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Clock, Package, Share2, ArrowLeft, Store as StoreIcon, CreditCard, ShoppingBag, Zap, Minus, Plus, Info, ChevronLeft, ChevronRight, ZoomIn } from "lucide-react";
+import { CalendarDays, Clock, Package, Share2, ArrowLeft, Store as StoreIcon, CreditCard, ShoppingBag, Zap, Minus, Plus, Info, ChevronLeft, ChevronRight, ZoomIn, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { createServerFn } from "@tanstack/react-start";
 import { AppHeader } from "@/components/AppHeader";
@@ -18,12 +18,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { brl, formatDeadlineHours, getInstallmentOptions, getProductInstallmentInfo, getProductSignalAmount, hasNoSignalRequirement, isProntaEntrega } from "@/lib/format";
 import { formatStockRemaining } from "@/lib/stock";
 import { useSession } from "@/lib/session";
-import { joinWaitlist, reservationErrorMessage } from "@/lib/reservations";
+import { joinWaitlist, checkoutCart, reservationErrorMessage } from "@/lib/reservations";
+import { notifySellerNewOrderServer } from "@/lib/push";
 import { useCartStore } from "@/lib/cart";
 import { getSubdomain, getStoreFullUrl } from "@/lib/subdomain";
 import { getProductBadge, getReadableTextColor } from "@/lib/storeCustomizations";
 import { BrandMiniaturesMarquee } from "@/components/store/BrandMiniaturesMarquee";
 import { getProductImageUrls } from "@/lib/imageUrls";
+import { fetchStorePaymentConfig } from "@/lib/orderPayment";
 
 const fetchProductBySlugs = createServerFn({ method: "GET" })
   .validator((d: { slug: string; itemSlug: string }) => d)
@@ -170,6 +172,8 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
   const [quantity, setQuantity] = useState<number>(1);
   const [selectedInstallment, setSelectedInstallment] = useState<number>(1);
   const [reserving, setReserving] = useState<boolean>(false);
+  const [buyingNow, setBuyingNow] = useState<boolean>(false);
+  const buyNowLockRef = useRef(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState<number>(0);
   const [lightboxOpen, setLightboxOpen] = useState<boolean>(false);
   const cart = useCartStore();
@@ -320,6 +324,81 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
       } finally {
         setReserving(false);
       }
+    }
+  }
+
+  async function handleBuyNow() {
+    if (!product || buyingNow || buyNowLockRef.current) return;
+    if (needsColor && product.stock > 0) return toast.error("Escolha as opções antes de continuar.");
+    if (selectedVariant && product.stock > 0 && availableStock <= 0) return toast.error("Esta cor está esgotada. Escolha outra cor.");
+    if (!user) {
+      navigate({
+        to: "/auth",
+        search: {
+          produto: product.id,
+          loja: product.store_id,
+          next: typeof window !== "undefined" ? window.location.pathname : undefined,
+        },
+      });
+      return;
+    }
+    if (product.stores?.owner_id === user.id) {
+      toast.info("Você é o dono desta loja e não pode comprar na sua própria loja.");
+      return;
+    }
+    if (!product.is_open || product.stock <= 0) return;
+
+    buyNowLockRef.current = true;
+    setBuyingNow(true);
+    const targetSlug = product.stores?.slug || slug;
+    const targetStoreId = product.stores?.id || product.store_id;
+    const hasPayableNow = downPaymentToPay > 0 || isPronta || (!hasNoSignal && totalPriceCalculated > 0);
+    if (product.stores && targetSlug) {
+      queryClient.setQueryData(["store-checkout-preview", targetSlug], product.stores);
+    }
+    if (targetStoreId && hasPayableNow) {
+      void queryClient.prefetchQuery({
+        queryKey: ["store-payment-config", targetStoreId],
+        queryFn: () => fetchStorePaymentConfig(targetStoreId),
+        staleTime: 30 * 1000,
+      });
+    }
+    try {
+      const orderIds = await checkoutCart(crypto.randomUUID(), [{
+        product_id: product.id,
+        variant_id: selectedVariant?.id,
+        quantity,
+        installments: selectedInstallment,
+        expected_total: totalPriceCalculated,
+        expected_signal: downPaymentToPay,
+      }]);
+      if (orderIds[0]) {
+        notifySellerNewOrderServer({ data: { orderId: orderIds[0] } }).catch(console.error);
+      }
+      void queryClient.invalidateQueries({ queryKey: ["my-orders"] });
+      void queryClient.invalidateQueries({ queryKey: ["store-orders"] });
+      void queryClient.invalidateQueries({ queryKey: ["store-pending-orders-count"] });
+      void queryClient.invalidateQueries({ queryKey: ["product", slug, itemSlug] });
+      if (targetSlug && orderIds.length > 0) {
+        if (hasPayableNow) {
+          toast.success("Reserva confirmada! Finalize o pagamento abaixo.");
+          navigate({
+            to: "/loja/$slug/pagar",
+            params: { slug: targetSlug },
+            search: { pedidos: orderIds.join(",") },
+          });
+        } else {
+          toast.success("Reserva confirmada! Acompanhe em Meus Pedidos.");
+          window.location.assign(`/loja/${encodeURIComponent(targetSlug)}#meus-pedidos`);
+        }
+        return;
+      }
+      navigate({ to: "/painel" });
+    } catch (error) {
+      toast.error(reservationErrorMessage(error));
+    } finally {
+      buyNowLockRef.current = false;
+      setBuyingNow(false);
     }
   }
 
@@ -738,27 +817,48 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
                 </div>
 
                 {/* Botões de Ação */}
-                <div className="sticky bottom-2 z-20 -mx-1 flex flex-col gap-2.5 rounded-2xl border border-border/50 bg-background/95 p-2 shadow-lg backdrop-blur sm:flex-row md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:shadow-none">
+                <div className="sticky bottom-2 z-20 -mx-1 flex flex-col gap-2 rounded-2xl border border-border/50 bg-background/95 p-2 shadow-lg backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:shadow-none">
                   <Button
                     size="lg"
-                    className="min-h-12 flex-1 rounded-xl text-sm font-bold text-white shadow-md transition-all"
-                    onClick={handleReserve}
+                    className="min-h-12 w-full rounded-xl text-sm font-bold text-white shadow-md transition-all"
+                    onClick={handleBuyNow}
                     style={{ backgroundColor: themeColor, color: themeTextColor }}
-                    disabled={reserving || needsColor || (variants.length > 0 && availableStock === 0)}
+                    disabled={buyingNow || reserving || needsColor || (variants.length > 0 && availableStock === 0)}
                   >
-                    <ShoppingBag className="size-4 mr-2" />
-                    {isPronta
-                      ? quantity > 1 ? `Comprar ${quantity} unidades` : "Adicionar ao Carrinho"
-                      : quantity > 1 ? `Reservar ${quantity} unidades` : "Adicionar ao Carrinho"}
+                    {buyingNow ? (
+                      <>
+                        <Loader2 className="size-4 mr-2 animate-spin" /> Confirmando...
+                      </>
+                    ) : (
+                      <>
+                        <Zap className="size-4 mr-2" />
+                        {isPronta
+                          ? quantity > 1 ? `Comprar ${quantity} un. e pagar agora` : "Comprar e pagar agora"
+                          : hasNoSignal
+                            ? quantity > 1 ? `Reservar ${quantity} unidades agora` : "Reservar agora"
+                            : quantity > 1 ? `Reservar ${quantity} un. e pagar agora` : "Reservar e pagar agora"}
+                      </>
+                    )}
                   </Button>
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    onClick={share}
-                    className="min-h-12 rounded-xl border-border/40 text-sm text-muted-foreground hover:text-foreground"
-                  >
-                    <Share2 className="size-4 mr-1.5" /> Compartilhar
-                  </Button>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Button
+                      size="lg"
+                      variant="outline"
+                      className="min-h-11 flex-1 rounded-xl border-border/50 text-sm font-semibold"
+                      onClick={handleReserve}
+                      disabled={buyingNow || reserving || needsColor || (variants.length > 0 && availableStock === 0)}
+                    >
+                      <ShoppingBag className="size-4 mr-2" /> Adicionar ao carrinho
+                    </Button>
+                    <Button
+                      size="lg"
+                      variant="outline"
+                      onClick={share}
+                      className="min-h-11 rounded-xl border-border/40 text-sm text-muted-foreground hover:text-foreground"
+                    >
+                      <Share2 className="size-4 mr-1.5" /> Compartilhar
+                    </Button>
+                  </div>
                 </div>
               </div>
             ) : (

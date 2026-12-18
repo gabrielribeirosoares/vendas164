@@ -7,16 +7,16 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/privacidade")({
   head: () => ({
     meta: [
-      { title: "Política de Privacidade — Vendas 164" },
+      { title: "Política de Privacidade — Vendas 1:64" },
       {
         name: "description",
         content:
-          "Política de privacidade e proteção de dados pessoais da plataforma Vendas 164, em conformidade com a LGPD (Lei nº 13.709/2018).",
+          "Política de privacidade e proteção de dados pessoais da plataforma Vendas 1:64, em conformidade com a LGPD (Lei nº 13.709/2018).",
       },
-      { property: "og:title", content: "Política de Privacidade — Vendas 164" },
+      { property: "og:title", content: "Política de Privacidade — Vendas 1:64" },
       {
         property: "og:description",
-        content: "Política de privacidade e proteção de dados da Vendas 164 (LGPD).",
+        content: "Política de privacidade e proteção de dados da Vendas 1:64 (LGPD).",
       },
     ],
     links: [
@@ -28,7 +28,7 @@ export const Route = createFileRoute("/privacidade")({
         children: JSON.stringify({
           "@context": "https://schema.org",
           "@type": "WebPage",
-          "name": "Política de Privacidade — Vendas 164",
+          "name": "Política de Privacidade — Vendas 1:64",
           "url": "https://vendas164.com.br/privacidade",
           "datePublished": "2025-01-15T00:00:00-03:00",
           "dateModified": "2026-07-26T00:00:00-03:00",
@@ -83,7 +83,7 @@ function PoliticaDePrivacidade() {
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Política de Privacidade e Proteção de Dados</h1>
             <p className="text-sm text-muted-foreground">
-              Esta Política descreve como a plataforma Vendas 164 coleta, utiliza, armazena e protege seus dados pessoais em total conformidade com a Lei Geral de Proteção de Dados (LGPD - Lei nº 13.709/2018).
+              Esta Política descreve como a plataforma Vendas 1:64 coleta, utiliza, armazena e protege seus dados pessoais em total conformidade com a Lei Geral de Proteção de Dados (LGPD - Lei nº 13.709/2018).
             </p>
           </div>
 
@@ -94,7 +94,7 @@ function PoliticaDePrivacidade() {
                 <ShieldCheck className="size-4 text-emerald-500 shrink-0" /> 1. Compromisso com a Privacidade
               </h2>
               <p className="text-muted-foreground text-xs sm:text-sm">
-                A sua privacidade e a segurança das suas informações são prioridades fundamentais para o Vendas 164. Garantimos transparência na gestão de dados e adotamos medidas técnicas e administrativas avançadas para proteger seus dados pessoais contra acessos não autorizados ou vazamentos.
+                A sua privacidade e a segurança das suas informações são prioridades fundamentais para o Vendas 1:64. Garantimos transparência na gestão de dados e adotamos medidas técnicas e administrativas avançadas para proteger seus dados pessoais contra acessos não autorizados ou vazamentos.
               </p>
             </section>
 

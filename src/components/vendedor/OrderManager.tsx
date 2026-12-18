@@ -12,6 +12,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { MessageCircle, Clock, Package, Truck, ChevronDown, CreditCard, Trash2, XCircle, Search, Filter, LayoutGrid, List, Download, Plus, ExternalLink, Zap, Loader2, RefreshCw, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { notifyCustomerOrderUpdateServer } from '@/lib/push';
+import { syncBlingOrdersStockServer } from '@/lib/bling';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -831,6 +832,7 @@ function OrdersTabContent({
     const {error} = await supabase.rpc("seller_mutate_orders", {_ids:ids,_patch:patch,_delete:false});
     if(error) {toast.error(error.message.includes("out_of_stock") ? "Estoque insuficiente para reativar a reserva." : "Não foi possível atualizar as reservas. Nenhuma alteração foi concluída."); return false;}
     if(patch.payment_status || patch.delivery_status) {
+      void syncBlingOrdersStockServer({data:{orderIds:ids}}).catch(()=>{});
       const {data: orders} = await supabase.from("orders").select("id,user_id").in("id",ids);
       const notified = new Set<string>();
       for(const order of orders || []) if(!notified.has(order.user_id)) {
@@ -845,6 +847,7 @@ function OrdersTabContent({
   async function deleteOrders(ids: string[]) {
     const {error} = await supabase.rpc("seller_mutate_orders", {_ids:ids,_patch:{},_delete:true});
     if(error) {toast.error("Não foi possível excluir as reservas. Nenhuma alteração foi concluída."); return false;}
+    void syncBlingOrdersStockServer({data:{orderIds:ids}}).catch(()=>{});
     await queryClient.invalidateQueries();
     return true;
   }

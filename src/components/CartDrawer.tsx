@@ -24,6 +24,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useSession } from '@/lib/session';
 import { getProductCardImageUrl } from '@/lib/imageUrls';
+import { fetchStorePaymentConfig } from '@/lib/orderPayment';
 
 export function CartDrawer() {
   const [isOpen, setIsOpen] = useState(false);
@@ -87,6 +88,14 @@ export function CartDrawer() {
       const hasPayableNow = snapshotSignal > 0 || snapshotItems.some(
         item => item.isProntaEntrega || (!item.hasNoSignal && item.totalPrice > 0),
       );
+      if (snapshotStores.length === 1 && hasPayableNow) {
+        const singleStoreId = snapshotStores[0];
+        void queryClient.prefetchQuery({
+          queryKey: ['store-payment-config', singleStoreId],
+          queryFn: () => fetchStorePaymentConfig(singleStoreId),
+          staleTime: 30 * 1000,
+        });
+      }
 
       const orderIds = await checkoutCart(cart.getRequestId(), snapshotItems.map(item => ({
         product_id: item.productId,
@@ -111,7 +120,11 @@ export function CartDrawer() {
         }
       }
 
-      await queryClient.invalidateQueries();
+      void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['store-orders'] });
+      void queryClient.invalidateQueries({ queryKey: ['store-pending-orders-count'] });
+      void queryClient.invalidateQueries({ queryKey: ['catalog-page'] });
+      void queryClient.invalidateQueries({ queryKey: ['product'] });
       if (snapshotStores.length === 1 && orderIds.length > 0) {
         let storeSlug = snapshotItems[0]?.storeSlug;
         if (!storeSlug) {

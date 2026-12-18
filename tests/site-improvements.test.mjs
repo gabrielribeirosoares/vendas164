@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 
 test("store customizations migration persists settings and restricts reviews to real buyers", async () => {
@@ -141,4 +141,122 @@ test("store header links back to store, product page supports zoom & store theme
   assert.match(announcement, /Pronta entrega — envio imediato/);
   assert.match(announcement, /Sinal para reservar:/);
   assert.match(announcement, /Reserve aqui:/);
+});
+
+test("catalog bulk actions and 1-click buy now are wired", async () => {
+  const [productManager, productPage] = await Promise.all([
+    readFile(new URL("../src/components/vendedor/ProductManager.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/routes/loja.$slug.$itemSlug.tsx", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(productManager, /selectedProductIds/);
+  assert.match(productManager, /handleBulkMoveMode/);
+  assert.match(productManager, /handleBulkToggleOpen/);
+  assert.match(productManager, /handleBulkDelete/);
+  assert.match(productManager, /Mover p\/ Pronta Entrega/);
+  assert.match(productManager, /Mover p\/ Pré-venda/);
+  assert.match(productManager, /\.from\("orders"\)/);
+
+  assert.match(productPage, /handleBuyNow/);
+  assert.match(productPage, /checkoutCart\(/);
+  assert.match(productPage, /notifySellerNewOrderServer/);
+  assert.match(productPage, /to: "\/loja\/\$slug\/pagar"/);
+  assert.match(productPage, /Reservar e pagar agora/);
+  assert.match(productPage, /Comprar e pagar agora/);
+});
+
+test("payment navigation avoids blocking cache invalidation and waterfalls", async () => {
+  const [productPage, cartDrawer, paymentPage] = await Promise.all([
+    readFile(new URL("../src/routes/loja.$slug.$itemSlug.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/CartDrawer.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/routes/loja.$slug.pagar.tsx", import.meta.url), "utf8"),
+  ]);
+
+  const buyNowSection = productPage.slice(
+    productPage.indexOf("async function handleBuyNow"),
+    productPage.indexOf("function share()"),
+  );
+  assert.ok(buyNowSection.length > 0);
+  assert.doesNotMatch(buyNowSection, /await queryClient\.invalidateQueries\(\)/);
+  assert.doesNotMatch(cartDrawer, /await queryClient\.invalidateQueries\(\)/);
+  assert.match(productPage, /fetchStorePaymentConfig/);
+  assert.match(cartDrawer, /fetchStorePaymentConfig/);
+  assert.match(productPage, /store-payment-config/);
+  assert.match(cartDrawer, /store-payment-config/);
+
+  assert.match(paymentPage, /typeof window !== "undefined"/);
+  assert.match(paymentPage, /placeholderData: cachedStorePreview/);
+  assert.match(paymentPage, /if \(storeLoading && !store\)/);
+  assert.match(paymentPage, /fetchStorePaymentConfig/);
+});
+
+test("landing page uses real hero screenshots, lightweight GPU effects, brand copy rules, and reduced-motion support", async () => {
+  const [landing, mockup, effects, footer, styles] = await Promise.all([
+    readFile(new URL("../src/routes/index.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/landing/LandingHeroMockup.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/landing/LandingEffects.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/AppFooter.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/styles.css", import.meta.url), "utf8"),
+  ]);
+
+  for (const source of [landing, mockup, effects, footer]) {
+    assert.doesNotMatch(source, /Vendas 164/i);
+    assert.doesNotMatch(source, /24h/i);
+    assert.doesNotMatch(source, /cronômetro/i);
+  }
+
+  await access(new URL("../public/landing/hero-painel-pre-vendas.jpg", import.meta.url));
+  await access(new URL("../public/landing/hero-produto-reserva.jpg", import.meta.url));
+  assert.match(mockup, /\/landing\/hero-painel-pre-vendas\.jpg/);
+  assert.match(mockup, /\/landing\/hero-produto-reserva\.jpg/);
+  assert.match(mockup, /Painel de pré-vendas do Vendas 1:64/);
+  assert.match(mockup, /Página de reserva de miniatura 1:64/);
+
+  assert.match(landing, /PLATFORM_WHATSAPP_NUMBER\s*=\s*"5548936185115"/);
+  assert.match(footer, /5548936185115/);
+  assert.match(footer, /\(48\) 93618-5115/);
+  assert.doesNotMatch(styles, /landing-gradient-shift/);
+  assert.doesNotMatch(styles, /landing-cta-pulse/);
+
+  assert.match(styles, /prefers-reduced-motion: reduce/);
+  assert.match(effects, /prefers-reduced-motion: reduce/);
+  assert.match(effects, /IntersectionObserver/);
+
+  assert.match(landing, /loja-exemplo-1-64/);
+  assert.match(landing, /Mini GT/);
+  assert.match(landing, /Kaido House/);
+  assert.match(landing, /Pop Race/);
+  assert.match(landing, /id="como-funciona"/);
+  assert.match(landing, /type="single" collapsible/);
+  assert.match(landing, /overflow-x-clip/);
+});
+
+test("seller dashboard has activation checklist, mobile quick nav, sidebar badges, skeleton, url preview and sharing tools", async () => {
+  const [vendedor, nav, notifications, checklist, quickNav, qrDialog] = await Promise.all([
+    readFile(new URL("../src/routes/_authenticated/vendedor.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/lib/sellerNavigation.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/vendedor/SmartNotifications.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/vendedor/SellerOnboardingChecklist.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/vendedor/SellerMobileQuickNav.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/components/vendedor/StoreShareQrDialog.tsx", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(nav, /InfinitePay/);
+  assert.match(nav, /Mercado Pago/);
+  assert.match(nav, /PIX/);
+
+  assert.match(checklist, /Primeiros passos da sua loja/);
+  assert.match(quickNav, /Atalhos das seções do painel/);
+  assert.match(qrDialog, /QR Code da loja/);
+
+  assert.doesNotMatch(notifications, /<details/);
+  assert.match(notifications, /Atenção hoje/);
+
+  assert.match(vendedor, /<SellerOnboardingChecklist/);
+  assert.match(vendedor, /<SellerMobileQuickNav/);
+  assert.match(vendedor, /<StoreShareQrDialog/);
+  assert.match(vendedor, /tabBadges/);
+  assert.match(vendedor, /<Skeleton/);
+  assert.doesNotMatch(vendedor, /Carregando…/);
+  assert.match(vendedor, /Link da loja:/);
 });

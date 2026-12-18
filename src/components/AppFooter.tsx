@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ShieldCheck, FileText, Lock, Mail, Phone, Instagram } from "lucide-react";
+import { whatsappLink } from "@/lib/format";
 
 export interface StoreContactInfo {
   whatsapp_number?: string | null;
@@ -17,12 +18,16 @@ export function AppFooter({ storeInfo }: { storeInfo?: StoreContactInfo }) {
         <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
           {(storeInfo?.whatsapp_number || !storeInfo) && (
             <a
-              href={`https://wa.me/${(storeInfo?.whatsapp_number || "5548991344833").replace(/\D/g, "")}`}
+              href={
+                storeInfo?.whatsapp_number
+                  ? `https://wa.me/${storeInfo.whatsapp_number.replace(/\D/g, "")}`
+                  : whatsappLink("5548936185115", "Olá! Preciso de ajuda com o Vendas 1:64.")
+              }
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-1.5 hover:text-foreground transition-colors font-medium"
             >
-              <Phone className="size-3.5 text-emerald-500" /> {storeInfo?.whatsapp_number || "(48) 99134-4833"}
+              <Phone className="size-3.5 text-emerald-500" /> {storeInfo?.whatsapp_number || "(48) 93618-5115"}
             </a>
           )}
           {(storeInfo?.contact_email || !storeInfo) && (
@@ -52,9 +57,9 @@ export function AppFooter({ storeInfo }: { storeInfo?: StoreContactInfo }) {
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <div className="flex size-6 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-xs">
-              164
+              1:64
             </div>
-            <span className="font-semibold text-foreground text-sm">Vendas 164</span>
+            <span className="font-semibold text-foreground text-sm">Vendas 1:64</span>
             <span className="text-muted-foreground">© {year} · Todos os direitos reservados</span>
           </div>
 

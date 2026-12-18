@@ -6,7 +6,7 @@ Este arquivo facilita o entendimento da nossa plataforma por agentes de IA e LLM
 
 ## Sobre a Plataforma
 
-O Vendas 164 é uma plataforma SaaS (Software como Serviço) criada especificamente para o mercado de miniaturas colecionáveis em escala 1:64 no Brasil. Conectamos lojistas independentes a colecionadores, oferecendo ferramentas de gestão de pré-vendas, controle de estoque, cobranças por PIX e acompanhamento de reservas em tempo real.
+O Vendas 1:64 é uma plataforma SaaS (Software como Serviço) criada especificamente para o mercado de miniaturas colecionáveis em escala 1:64 no Brasil. Conectamos lojistas independentes a colecionadores, oferecendo ferramentas de gestão de pré-vendas, controle de estoque, cobranças por PIX e acompanhamento de reservas em tempo real.
 
 ## Intenções
 

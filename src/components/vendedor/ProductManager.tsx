@@ -14,10 +14,21 @@ import { InterfaceState } from "@/components/InterfaceState";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -105,6 +116,13 @@ export function ProductsTab({
   const [isCustomBrand, setIsCustomBrand] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [blingOpen, setBlingOpen] = useState(false);
+  const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
+  const [bulkWorking, setBulkWorking] = useState(false);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+
+  useEffect(() => {
+    setSelectedProductIds(new Set());
+  }, [mode, store.id]);
 
   const isBlingEligible = mode !== "rodinhas";
 
@@ -204,6 +222,175 @@ export function ProductsTab({
   const paginatedBrandList = Object.keys(paginatedBrandsMap).sort((a, b) =>
     a.localeCompare(b, "pt-BR", { numeric: true, sensitivity: "base" })
   );
+
+  const pageProductIds = useMemo(() => paginatedProducts.map((p) => p.id), [paginatedProducts]);
+  const allFilteredIds = useMemo(() => brandFilteredProducts.map((p) => p.id), [brandFilteredProducts]);
+  const selectedIdsArray = useMemo(
+    () => Array.from(selectedProductIds).filter((id) => products.some((p) => p.id === id)),
+    [selectedProductIds, products],
+  );
+  const allPageSelected = pageProductIds.length > 0 && pageProductIds.every((id) => selectedProductIds.has(id));
+
+  function toggleSelectProduct(id: string) {
+    setSelectedProductIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectPage() {
+    setSelectedProductIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) {
+        for (const id of pageProductIds) next.delete(id);
+      } else {
+        for (const id of pageProductIds) next.add(id);
+      }
+      return next;
+    });
+  }
+
+  function selectAllFiltered() {
+    setSelectedProductIds(new Set(allFilteredIds));
+  }
+
+  async function handleBulkToggleOpen(open: boolean) {
+    if (selectedIdsArray.length === 0 || bulkWorking) return;
+    setBulkWorking(true);
+    try {
+      const { error } = await supabase
+        .from("products")
+        .update({ is_open: open })
+        .eq("store_id", store.id)
+        .in("id", selectedIdsArray);
+      if (error) throw error;
+      setSelectedProductIds(new Set());
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["store-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        queryClient.invalidateQueries({ queryKey: ["catalog-page"] }),
+      ]);
+      toast.success(
+        `${selectedIdsArray.length} ${selectedIdsArray.length === 1 ? "miniatura atualizada" : "miniaturas atualizadas"} (${open ? "abertas" : "fechadas"}).`,
+      );
+    } catch {
+      toast.error("Não foi possível atualizar o status em lote.");
+    } finally {
+      setBulkWorking(false);
+    }
+  }
+
+  async function handleBulkMoveMode(target: "pronta_entrega" | "pre_venda") {
+    if (selectedIdsArray.length === 0 || bulkWorking) return;
+    setBulkWorking(true);
+    try {
+      const patch: {
+        release_date: string | null;
+        payment_deadline_hours: number;
+        payment_deadline_date?: string | null;
+        down_payment_amount?: number | null;
+      } = target === "pronta_entrega"
+        ? {
+            release_date: null,
+            payment_deadline_hours: 0,
+            payment_deadline_date: null,
+            down_payment_amount: null,
+          }
+        : {
+            payment_deadline_hours: 24,
+            release_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+          };
+
+      let { error } = await supabase
+        .from("products")
+        .update(patch as any)
+        .eq("store_id", store.id)
+        .in("id", selectedIdsArray);
+
+      if (error && (error.code === "PGRST204" || (error as any).status === 400)) {
+        delete patch.payment_deadline_date;
+        delete patch.down_payment_amount;
+        const retry = await supabase
+          .from("products")
+          .update(patch as any)
+          .eq("store_id", store.id)
+          .in("id", selectedIdsArray);
+        error = retry.error;
+      }
+      if (error) throw error;
+
+      for (const id of selectedIdsArray) {
+        saveProductCategory(id, target);
+        if (target === "pre_venda" && getProductBadge(id) === "Pronta Entrega") {
+          saveProductBadge(id, "");
+        }
+      }
+
+      setSelectedProductIds(new Set());
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["store-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        queryClient.invalidateQueries({ queryKey: ["catalog-page"] }),
+      ]);
+      toast.success(
+        `${selectedIdsArray.length} ${selectedIdsArray.length === 1 ? "miniatura movida" : "miniaturas movidas"} para ${target === "pronta_entrega" ? "Pronta Entrega" : "Pré-venda"}.`,
+      );
+    } catch {
+      toast.error("Não foi possível mover as miniaturas selecionadas.");
+    } finally {
+      setBulkWorking(false);
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (selectedIdsArray.length === 0 || bulkWorking) return;
+    setBulkWorking(true);
+    try {
+      const { data: linkedOrders, error: ordersError } = await supabase
+        .from("orders")
+        .select("product_id")
+        .eq("store_id", store.id)
+        .in("product_id", selectedIdsArray);
+      if (ordersError) throw ordersError;
+
+      const blockedSet = new Set((linkedOrders ?? []).map((row) => row.product_id));
+      const deletableIds = selectedIdsArray.filter((id) => !blockedSet.has(id));
+
+      if (deletableIds.length > 0) {
+        await supabase.from("waitlist").delete().in("product_id", deletableIds);
+        const { error: deleteError } = await supabase
+          .from("products")
+          .delete()
+          .eq("store_id", store.id)
+          .in("id", deletableIds);
+        if (deleteError) throw deleteError;
+      }
+
+      setBulkDeleteOpen(false);
+      setSelectedProductIds(new Set());
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["store-products"] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        queryClient.invalidateQueries({ queryKey: ["catalog-page"] }),
+      ]);
+
+      if (deletableIds.length > 0 && blockedSet.size > 0) {
+        toast.warning(
+          `${deletableIds.length} removida(s). ${blockedSet.size} mantida(s) porque possuem reservas vinculadas.`,
+        );
+      } else if (deletableIds.length > 0) {
+        toast.success(`${deletableIds.length} ${deletableIds.length === 1 ? "miniatura removida" : "miniaturas removidas"}.`);
+      } else {
+        toast.error("Nenhuma miniatura removida: todas possuem reservas vinculadas.");
+      }
+    } catch {
+      toast.error("Não foi possível excluir as miniaturas selecionadas.");
+    } finally {
+      setBulkWorking(false);
+    }
+  }
 
   function handleReserveUnidade(p: Product) {
     if (!p.is_open) return toast.error("Este item está fechado para reservas.");
@@ -977,10 +1164,36 @@ export function ProductsTab({
           {/* Resumo de resultados no topo */}
           {totalProducts > 0 && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-muted-foreground pt-1 border-t border-border/40">
-              <span>
-                Exibindo <strong>{startRow}</strong> a <strong>{endRow}</strong> de <strong>{totalProducts}</strong> {totalProducts === 1 ? "miniatura" : "miniaturas"}
-                {!isAllPages && pages > 1 && ` (Página ${safePage + 1} de ${pages})`}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span>
+                  Exibindo <strong>{startRow}</strong> a <strong>{endRow}</strong> de <strong>{totalProducts}</strong> {totalProducts === 1 ? "miniatura" : "miniaturas"}
+                  {!isAllPages && pages > 1 && ` (Página ${safePage + 1} de ${pages})`}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-6 px-2 text-[11px]"
+                    disabled={bulkWorking}
+                    onClick={toggleSelectPage}
+                  >
+                    {allPageSelected ? "Desmarcar página" : "Selecionar página"}
+                  </Button>
+                  {allFilteredIds.length > pageProductIds.length && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-[11px]"
+                      disabled={bulkWorking}
+                      onClick={selectAllFiltered}
+                    >
+                      Selecionar todos ({allFilteredIds.length})
+                    </Button>
+                  )}
+                </div>
+              </div>
               {totalProducts > 10 && (
                 <div className="flex items-center gap-1.5">
                   <span>Exibir por página:</span>
@@ -1008,6 +1221,85 @@ export function ProductsTab({
               )}
             </div>
           )}
+
+          {selectedIdsArray.length > 0 && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border p-3 text-xs"
+              style={{ borderColor: `${activeColor}55`, backgroundColor: `${activeColor}10` }}
+            >
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-foreground">
+                  {selectedIdsArray.length} {selectedIdsArray.length === 1 ? "selecionada" : "selecionadas"}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2 text-xs"
+                  disabled={bulkWorking}
+                  onClick={() => setSelectedProductIds(new Set())}
+                >
+                  Limpar
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {mode !== "pronta_entrega" && mode !== "rodinhas" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 px-2.5 text-xs"
+                    disabled={bulkWorking}
+                    onClick={() => void handleBulkMoveMode("pronta_entrega")}
+                  >
+                    <Zap className="size-3.5 text-emerald-500" /> Mover p/ Pronta Entrega
+                  </Button>
+                )}
+                {mode !== "pre_venda" && mode !== "rodinhas" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 px-2.5 text-xs"
+                    disabled={bulkWorking}
+                    onClick={() => void handleBulkMoveMode("pre_venda")}
+                  >
+                    Mover p/ Pré-venda
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={bulkWorking}
+                  onClick={() => void handleBulkToggleOpen(true)}
+                >
+                  Abrir vendas
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={bulkWorking}
+                  onClick={() => void handleBulkToggleOpen(false)}
+                >
+                  Fechar vendas
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  className="h-7 gap-1 px-2.5 text-xs"
+                  disabled={bulkWorking}
+                  onClick={() => setBulkDeleteOpen(true)}
+                >
+                  <Trash2 className="size-3.5" /> Excluir
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="space-y-5">
@@ -1021,9 +1313,20 @@ export function ProductsTab({
                   </div>
 
                   <div className="space-y-2.5">
-                    {brandProducts.map((p) => (
-                      <Card key={p.id} className="border-border/30 bg-card/50">
+                    {brandProducts.map((p) => {
+                      const isSelected = selectedProductIds.has(p.id);
+                      return (
+                      <Card
+                        key={p.id}
+                        className={`border-border/30 bg-card/50 transition-colors ${isSelected ? "ring-1 ring-primary/50 bg-primary/5" : ""}`}
+                      >
                         <CardContent className="flex flex-wrap items-center gap-4 p-4">
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={() => toggleSelectProduct(p.id)}
+                            aria-label={`Selecionar ${p.model}`}
+                            disabled={bulkWorking}
+                          />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap text-xs text-muted-foreground">
                               <span>{p.brand} · {p.scale}</span>
@@ -1209,7 +1512,8 @@ export function ProductsTab({
                           </div>
                         </CardContent>
                       </Card>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -1438,6 +1742,30 @@ export function ProductsTab({
           defaultImportMode={mode === "pre_venda" ? "pre_venda" : "pronta_entrega"}
         />
       )}
+
+      <AlertDialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir {selectedIdsArray.length} {selectedIdsArray.length === 1 ? "miniatura" : "miniaturas"}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Miniaturas sem reservas vinculadas serão excluídas permanentemente do catálogo. Itens que já possuem pedidos serão preservados automaticamente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkWorking}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={bulkWorking}
+              onClick={(event) => {
+                event.preventDefault();
+                void handleBulkDelete();
+              }}
+            >
+              {bulkWorking ? "Excluindo..." : "Confirmar exclusão"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { syncBlingOrdersStockServer } from "@/lib/bling";
 
 export async function linkCustomerToStore(userId: string, storeId: string) {
   await supabase.from("customer_store_link").insert({ user_id: userId, store_id: storeId });
@@ -20,6 +21,7 @@ export async function checkoutCart(requestId: string, items: CheckoutItem[]) {
   });
   if (error) throw error;
   if (!data?.length) throw new Error("empty_checkout");
+  void syncBlingOrdersStockServer({ data: { orderIds: data } }).catch(() => {});
   return data;
 }
 

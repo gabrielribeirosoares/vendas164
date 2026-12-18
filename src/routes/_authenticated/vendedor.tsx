@@ -15,11 +15,14 @@ import {
   Crown,
   Calendar,
   Plus,
+  QrCode,
   RefreshCw,
+  Share2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/AppHeader";
 import { getStoreFullUrl, getStoreDisplayDomain, redirectToMainIfOnSubdomain, withStorePreviewVersion } from "@/lib/subdomain";
+import { fetchStorePaymentConfig } from "@/lib/orderPayment";
 import { PhoneInput } from "@/components/PhoneInput";
 import { getCustomerFromCache } from "@/lib/customerCache";
 import { getReadableTextColor } from "@/lib/storeCustomizations";
@@ -28,6 +31,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -43,6 +47,9 @@ import { useSession } from "@/lib/session";
 import { BrandingTab } from "@/components/vendedor/StoreSettings";
 import { SmartNotifications } from "@/components/vendedor/SmartNotifications";
 import { SellerSectionHeader } from "@/components/vendedor/SellerSectionHeader";
+import { SellerOnboardingChecklist } from "@/components/vendedor/SellerOnboardingChecklist";
+import { SellerMobileQuickNav, type SellerTabBadge } from "@/components/vendedor/SellerMobileQuickNav";
+import { StoreShareQrDialog } from "@/components/vendedor/StoreShareQrDialog";
 import type { WaitlistRow } from "@/components/vendedor/WaitlistManager";
 
 // Abas pesadas carregadas sob demanda (code splitting)
@@ -185,6 +192,8 @@ function SellerDashboard() {
   const [onlyOutOfStock, setOnlyOutOfStock] = useState(false);
   const [orderFocus, setOrderFocus] = useState<"atrasado" | "envios" | "vencendo" | undefined>();
   const [trialDismissed, setTrialDismissed] = useState(false);
+  const [qrDialogOpen, setQrDialogOpen] = useState(false);
+  const [hasSharedStore, setHasSharedStore] = useState(false);
   const [manualReservationWaitlist, setManualReservationWaitlist] = useState<{
     product: any;
     user: { id: string; name?: string | null; phone?: string | null };
@@ -225,6 +234,21 @@ function SellerDashboard() {
   const subInfo = useMemo(() => {
     return parseStoreSubscription(store);
   }, [store]);
+
+  useEffect(() => {
+    if (!store?.id || typeof window === "undefined") {
+      setHasSharedStore(false);
+      return;
+    }
+    setHasSharedStore(window.localStorage.getItem(`seller_checklist_shared_${store.id}`) === "true");
+  }, [store?.id]);
+
+  function markStoreShared() {
+    setHasSharedStore(true);
+    if (store?.id && typeof window !== "undefined") {
+      window.localStorage.setItem(`seller_checklist_shared_${store.id}`, "true");
+    }
+  }
 
   const showTrialBanner = subInfo.isTrial && !trialDismissed && !localStorage.getItem(`dismiss_trial_${store?.id}`);
 
@@ -283,21 +307,22 @@ function SellerDashboard() {
   const needsFullWaitlist = activeTab === "fila_espera";
   const needsWaitlistProductIds = ["produtos", "pronta_entrega"].includes(activeTab);
 
-  const { data: alertCounts = { outOfStock: 0, dueSoon: 0, lateOrders: 0, pendingShipping: 0, waitlist: 0 } } = useQuery({
+  const { data: alertCounts = { outOfStock: 0, dueSoon: 0, lateOrders: 0, pendingShipping: 0, waitlist: 0, totalProducts: 0 } } = useQuery({
     queryKey: ["store-alert-counts", store?.id],
     enabled: !!store,
     refetchInterval: 60_000,
     queryFn: async () => {
       const now = new Date().toISOString();
-      const [outOfStock, lateOrders, pendingShipping, waitlistCount, dueSoon] = await Promise.all([
+      const [outOfStock, lateOrders, pendingShipping, waitlistCount, dueSoon, totalProducts] = await Promise.all([
         supabase.from("products").select("id", { count: "exact", head: true }).eq("store_id", store!.id).eq("is_open", true).eq("stock", 0),
         supabase.from("orders").select("id", { count: "exact", head: true }).eq("store_id", store!.id).eq("payment_status", "aguardando_sinal").lt("reservation_expires_at", now),
         supabase.from("orders").select("id", { count: "exact", head: true }).eq("store_id", store!.id).eq("payment_status", "quitado").not("delivery_status", "in", "(enviado,em_transito,cancelado,entregue)"),
         supabase.from("waitlist").select("id", { count: "exact", head: true }).eq("store_id", store!.id),
         supabase.from("orders").select("id", { count: "exact", head: true }).eq("store_id", store!.id).eq("payment_status", "aguardando_sinal").neq("delivery_status", "cancelado").gt("reservation_expires_at", now).lte("reservation_expires_at", new Date(Date.now() + 86400000).toISOString()),
+        supabase.from("products").select("id", { count: "exact", head: true }).eq("store_id", store!.id),
       ]);
 
-      const error = outOfStock.error || lateOrders.error || pendingShipping.error || waitlistCount.error || dueSoon.error;
+      const error = outOfStock.error || lateOrders.error || pendingShipping.error || waitlistCount.error || dueSoon.error || totalProducts.error;
       if (error) throw error;
       return {
         outOfStock: outOfStock.count ?? 0,
@@ -305,9 +330,41 @@ function SellerDashboard() {
         lateOrders: lateOrders.count ?? 0,
         pendingShipping: pendingShipping.count ?? 0,
         waitlist: waitlistCount.count ?? 0,
+        totalProducts: totalProducts.count ?? 0,
       };
     },
   });
+
+  const { data: onlinePaymentConfig } = useQuery({
+    queryKey: ["store-payment-config", store?.id],
+    enabled: !!store?.id && !store.pix_key,
+    staleTime: 60 * 1000,
+    queryFn: () => fetchStorePaymentConfig(store!.id),
+  });
+  const hasOnlinePayment = Boolean(
+    onlinePaymentConfig?.infinitePayEnabled || onlinePaymentConfig?.isConfigured,
+  );
+
+  const tabBadges = useMemo<Record<string, SellerTabBadge>>(() => {
+    const badges: Record<string, SellerTabBadge> = {};
+    const orderPending = alertCounts.lateOrders + alertCounts.dueSoon + alertCounts.pendingShipping;
+    if (orderPending > 0) {
+      badges.reservas = {
+        count: orderPending,
+        tone: alertCounts.lateOrders > 0 ? "destructive" : "amber",
+      };
+    }
+    if (alertCounts.waitlist > 0) {
+      badges.fila_espera = { count: alertCounts.waitlist, tone: "amber" };
+    }
+    if (alertCounts.outOfStock > 0) {
+      badges.produtos = { count: alertCounts.outOfStock, tone: "amber" };
+    }
+    if (alertCounts.pendingShipping > 0) {
+      badges.rastreamento = { count: alertCounts.pendingShipping, tone: "default" };
+    }
+    return badges;
+  }, [alertCounts]);
 
   const { data: products, isError: productsError, refetch: retryProducts } = useQuery({
     queryKey: ["store-products", store?.id],
@@ -391,7 +448,47 @@ function SellerDashboard() {
     return (
       <div className="min-h-screen">
         <AppHeader />
-        <p className="p-8 text-center text-sm text-muted-foreground">Carregando…</p>
+        <main className="mx-auto max-w-6xl px-4 py-10 space-y-6" aria-busy="true" aria-label="Carregando painel do lojista">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-2">
+              <Skeleton className="h-8 w-52 rounded-lg" />
+              <Skeleton className="h-4 w-40 rounded-md" />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Skeleton className="h-9 w-28 rounded-lg" />
+              <Skeleton className="h-9 w-36 rounded-lg" />
+              <Skeleton className="h-9 w-28 rounded-lg" />
+            </div>
+          </div>
+
+          <div className="flex gap-2 md:hidden overflow-hidden">
+            <Skeleton className="h-10 w-28 shrink-0 rounded-full" />
+            <Skeleton className="h-10 w-32 shrink-0 rounded-full" />
+            <Skeleton className="h-10 w-28 shrink-0 rounded-full" />
+          </div>
+
+          <div className="md:grid md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)] md:gap-6">
+            <div className="hidden md:flex flex-col gap-2 rounded-xl border border-border/50 bg-card/70 p-3">
+              <Skeleton className="h-4 w-20" />
+              <Skeleton className="h-10 w-full rounded-lg" />
+              <Skeleton className="h-10 w-full rounded-lg" />
+              <Skeleton className="h-10 w-full rounded-lg" />
+              <Skeleton className="h-10 w-full rounded-lg" />
+              <Skeleton className="h-4 w-24 mt-3" />
+              <Skeleton className="h-10 w-full rounded-lg" />
+              <Skeleton className="h-10 w-full rounded-lg" />
+            </div>
+
+            <div className="space-y-4">
+              <Skeleton className="h-24 w-full rounded-2xl" />
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Skeleton className="h-44 w-full rounded-2xl" />
+                <Skeleton className="h-44 w-full rounded-2xl" />
+                <Skeleton className="h-44 w-full rounded-2xl hidden lg:block" />
+              </div>
+            </div>
+          </div>
+        </main>
       </div>
     );
   }
@@ -454,6 +551,17 @@ function SellerDashboard() {
     "--ring": storeThemeColor,
     "--primary-foreground": getReadableTextColor(storeThemeColor),
   } as CSSProperties;
+  const storeShareUrl = withStorePreviewVersion(
+    getStoreFullUrl(store.slug),
+    store.logo_url || store.favicon_url,
+  );
+  const storeNavigationSections = getSellerNavigation(!!store.wheels_enabled, isAdmin);
+
+  function handleCopyStoreLink() {
+    navigator.clipboard.writeText(storeShareUrl);
+    markStoreShared();
+    toast.success("Link da loja copiado!");
+  }
 
   return (
     <div className="min-h-screen" style={storeThemeStyle}>
@@ -549,20 +657,50 @@ function SellerDashboard() {
               variant="secondary"
               size="sm"
               className="text-xs"
-              onClick={() => {
-                navigator.clipboard.writeText(
-                  withStorePreviewVersion(
-                    getStoreFullUrl(store.slug),
-                    store.logo_url || store.favicon_url,
-                  ),
-                );
-                toast.success("Link da loja copiado!");
-              }}
+              onClick={handleCopyStoreLink}
             >
               <Copy className="size-3.5 mr-1" /> Copiar link da loja
             </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-xs gap-1.5"
+              asChild
+            >
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`Confira as novidades de pré-venda e pronta entrega da ${store.name}: ${storeShareUrl}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={markStoreShared}
+              >
+                <Share2 className="size-3.5 text-emerald-500" /> WhatsApp
+              </a>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="text-xs gap-1.5"
+              onClick={() => {
+                markStoreShared();
+                setQrDialogOpen(true);
+              }}
+            >
+              <QrCode className="size-3.5" /> QR Code
+            </Button>
           </div>
         </div>
+
+        <StoreShareQrDialog
+          open={qrDialogOpen}
+          onOpenChange={setQrDialogOpen}
+          storeName={store.name}
+          storeUrl={storeShareUrl}
+          displayDomain={getStoreDisplayDomain(store.slug)}
+          onCopyLink={handleCopyStoreLink}
+        />
 
         <SmartNotifications
           dueSoonCount={alertCounts.dueSoon}
@@ -575,14 +713,44 @@ function SellerDashboard() {
           onOpenWaitlist={() => setActiveTab("fila_espera")}
         />
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} orientation="vertical" className="mt-8 md:grid md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)] md:items-start md:gap-6">
+        <SellerOnboardingChecklist
+          store={store}
+          productCount={products?.length ?? alertCounts.totalProducts}
+          hasOnlinePayment={hasOnlinePayment}
+          hasShared={hasSharedStore}
+          onSelectTab={setActiveTab}
+          onShareStore={handleCopyStoreLink}
+        />
+
+        <SellerMobileQuickNav
+          sections={storeNavigationSections}
+          activeTab={activeTab}
+          onSelectTab={setActiveTab}
+          badges={tabBadges}
+        />
+
+        <Tabs value={activeTab} onValueChange={setActiveTab} orientation="vertical" className="mt-5 md:mt-8 md:grid md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)] md:items-start md:gap-6">
           <TabsList className="hidden md:flex md:sticky md:top-24 h-auto w-full flex-col items-stretch justify-start gap-1 rounded-xl border border-border/50 bg-card/70 p-2 shadow-sm">
-            {getSellerNavigation(!!store.wheels_enabled, isAdmin).map((section, index, sections) => {
+            {storeNavigationSections.map((section, index, sections) => {
               const Icon = section.icon;
+              const badge = tabBadges[section.id];
               return <div key={section.id} className="min-w-0">
                 {(index === 0 || section.group !== sections[index - 1].group) && <span className="block px-3 pb-2 pt-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">{section.group}</span>}
                 <TabsTrigger value={section.id} className="h-auto min-h-11 w-full justify-start gap-2.5 whitespace-normal rounded-lg px-3 py-3 text-left text-sm leading-snug text-muted-foreground data-[state=active]:text-foreground">
-                  <Icon className="size-4 shrink-0" /><span className="min-w-0 break-words">{section.title}</span>
+                  <Icon className="size-4 shrink-0" /><span className="min-w-0 flex-1 break-words">{section.title}</span>
+                  {badge && badge.count > 0 && (
+                    <span
+                      className={`ml-auto inline-flex min-w-5 h-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums ${
+                        badge.tone === "destructive"
+                          ? "bg-destructive/15 text-destructive"
+                          : badge.tone === "amber"
+                            ? "bg-amber-500/15 text-amber-500"
+                            : "bg-muted text-foreground"
+                      }`}
+                    >
+                      {badge.count}
+                    </span>
+                  )}
                   {section.id === "fidelidade" && <LoyaltyPendingBadge storeId={store.id} />}
                 </TabsTrigger>
               </div>;
@@ -772,6 +940,12 @@ function CreateStore({ userId, userEmail, onCreated }: { userId: string; userEma
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
+              <p className="text-xs text-muted-foreground font-mono rounded-lg border border-border/50 bg-muted/40 px-3 py-2 truncate">
+                Link da loja:{" "}
+                <span className="text-foreground font-semibold">
+                  {getStoreDisplayDomain(slugify(name.trim()) || "sua-loja")}
+                </span>
+              </p>
             </div>
 
             <div className="space-y-2">

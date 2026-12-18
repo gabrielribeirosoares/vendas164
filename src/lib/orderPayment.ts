@@ -83,3 +83,26 @@ export function buildStorePaymentUrl(storeSlug: string, orderIds?: string[]): st
   }
   return base;
 }
+
+export interface StorePaymentPublicConfig {
+  isConfigured: boolean;
+  isSandbox: boolean;
+  infinitePayEnabled: boolean;
+}
+
+export async function fetchStorePaymentConfig(storeId: string): Promise<StorePaymentPublicConfig> {
+  const [mercadoPago, infinitePay] = await Promise.all([
+    fetch(`/api/mercadopago/public-config?storeId=${encodeURIComponent(storeId)}`)
+      .then((res) => (res.ok ? res.json() : { isConfigured: false, isSandbox: false }))
+      .catch(() => ({ isConfigured: false, isSandbox: false })),
+    fetch(`/api/infinitepay/public-config?storeId=${encodeURIComponent(storeId)}`)
+      .then((res) => (res.ok ? res.json() : { enabled: false }))
+      .catch(() => ({ enabled: false })),
+  ]);
+
+  return {
+    isConfigured: Boolean(mercadoPago?.isConfigured),
+    isSandbox: Boolean(mercadoPago?.isSandbox),
+    infinitePayEnabled: Boolean(infinitePay?.enabled),
+  };
+}

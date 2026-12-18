@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
+import { syncBlingOrdersStockServer } from "@/lib/bling";
 import { brl } from "@/lib/format";
 
 import { useSession } from "@/lib/session";
@@ -360,6 +361,9 @@ export function ManualReservationDialog({
       });
       if (reservationError) throw reservationError;
       for (const id of createdIds ?? []) saveCustomerToCache({ id, name: cleanName, phone: cleanPhone });
+      if (createdIds?.length) {
+        void syncBlingOrdersStockServer({ data: { orderIds: createdIds } }).catch(() => {});
+      }
       manualAttempt.current = null;
 
       // O vínculo de cliente com a loja já é garantido pela tabela 'orders' (store_id e user_id)
