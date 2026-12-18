@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, MessageCircle, Pencil, Plus, Search, Share2, Trash2, X, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { toast } from "sonner";
 import { buildProductWhatsAppAnnouncement } from "@/lib/productAnnouncement";
+import { syncBlingManualStockServer } from "@/lib/bling";
 import { getProductBadge, saveProductBadge, saveProductCategory, PRESET_BADGES, getReadableTextColor } from "@/lib/storeCustomizations";
 import { BlingIntegrationDialog } from "@/components/vendedor/BlingIntegrationDialog";
 import { InterfaceState } from "@/components/InterfaceState";
@@ -572,6 +573,18 @@ export function ProductsTab({
     }
 
     if (error) return toast.error("Erro ao alterar estoque.");
+    const actualDelta = newStock - currentStock;
+    if (actualDelta !== 0) {
+      void syncBlingManualStockServer({
+        data: { storeId: store.id, productId: product.id, newStock, delta: actualDelta },
+      })
+        .then((res) => {
+          if (res && "error" in res && res.error) {
+            toast.warning(`Estoque salvo na loja, mas houve erro ao enviar ao Bling: ${res.error}`);
+          }
+        })
+        .catch(() => {});
+    }
     queryClient.invalidateQueries();
     toast.success(`Estoque de "${product.model}": ${newStock} un.`);
   }
@@ -2003,6 +2016,16 @@ function EditProductDialog({
     if (error) {
       console.error("Erro ao editar miniatura:", error);
       return toast.error(`Não foi possível salvar as alterações: ${error.message || "Erro de permissão"}`);
+    }
+
+    if (stockDelta !== 0) {
+      void syncBlingManualStockServer({
+        data: {
+          storeId: product.store_id,
+          productId: product.id,
+          newStock: Math.max(0, Math.floor(newStock)),
+        },
+      }).catch(() => {});
     }
 
     saveProductCategory(product.id, isPronta ? "pronta_entrega" : "pre_venda");

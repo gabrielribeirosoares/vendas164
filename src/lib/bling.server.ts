@@ -692,13 +692,18 @@ export async function syncStoreStockFromBling(
 
   const { data: linkedProducts, error: prodsErr } = await db()
     .from('products')
-    .select('id, stock, bling_product_id')
+    .select('id, stock, initial_stock, bling_product_id')
     .eq('store_id', storeId)
     .not('bling_product_id', 'is', null);
 
   if (prodsErr) throw new Error('Não foi possível consultar os produtos vinculados ao Bling.');
 
-  const productsList = (linkedProducts ?? []) as Array<{ id: string; stock: number; bling_product_id: number }>;
+  const productsList = (linkedProducts ?? []) as Array<{
+    id: string;
+    stock: number;
+    initial_stock?: number | null;
+    bling_product_id: number;
+  }>;
   if (productsList.length === 0) {
     return { linkedCount, checkedCount: 0, updatedCount: 0, retriedOrdersCount };
   }
@@ -750,11 +755,13 @@ export async function syncStoreStockFromBling(
     const targetStock = blingStockByProductId.get(blingId);
     if (targetStock === undefined || targetStock === product.stock) continue;
 
-    const { error: updErr } = await db()
-      .from('products')
-      .update({ stock: targetStock })
-      .eq('id', product.id)
-      .eq('store_id', storeId);
+    const { error: updErr } = await updateProductStockFromBling(
+      storeId,
+      product.id,
+      product.stock,
+      product.initial_stock,
+      targetStock,
+    );
 
     if (!updErr) {
       updatedCount += 1;
@@ -782,6 +789,165 @@ export async function syncStoreStockFromBling(
     updatedCount,
     retriedOrdersCount,
   };
+}
+
+async function updateProductStockFromBling(
+  storeId: string,
+  productId: string,
+  currentStock: number,
+  currentInitialStock: number | null | undefined,
+  targetStock: number,
+) {
+  const newInitial = Math.max(Number(currentInitialStock ?? currentStock ?? 0), targetStock);
+  const res = await db()
+    .from('products')
+    .update({ stock: targetStock, initial_stock: newInitial })
+    .eq('id', productId)
+    .eq('store_id', storeId);
+
+  if (res.error && (res.error.code === 'PGRST204' || res.error.code === '42703')) {
+    return db()
+      .from('products')
+      .update({ stock: targetStock })
+      .eq('id', productId)
+      .eq('store_id', storeId);
+  }
+  return res;
+}
+
+export async function fetchSingleProductStockFromBling(
+  storeId: string,
+  blingProductId: number,
+  depositId?: number | null,
+): Promise<number | null> {
+  const params = new URLSearchParams();
+  params.append('idsProdutos[]', String(blingProductId));
+  if (depositId) params.append('depositos[]', String(depositId));
+
+  const response = await authorizedBlingRequest(storeId, `estoques/saldos?${params.toString()}`);
+  if (!response.ok) return null;
+
+  const payload = (await response.json()) as { data?: unknown[] };
+  for (const row of payload.data ?? []) {
+    const parsed = extractBlingBalanceRowStock(row, depositId);
+    if (parsed && parsed.blingProductId === blingProductId) {
+      return parsed.stock;
+    }
+  }
+  return null;
+}
+
+export async function syncManualProductStockWithBling(
+  storeId: string,
+  productId: string,
+  newStock: number,
+  delta?: number,
+) {
+  const conn = await connection(storeId);
+  if (!conn?.encrypted_tokens || conn.stock_sync_enabled === false) {
+    return { synced: false };
+  }
+
+  const { data: prod, error: prodErr } = await db()
+    .from('products')
+    .select('id, store_id, sku, bling_product_id')
+    .eq('id', productId)
+    .eq('store_id', storeId)
+    .maybeSingle();
+
+  if (prodErr || !prod) return { synced: false };
+
+  let blingProductId = prod.bling_product_id ? Number(prod.bling_product_id) : null;
+  if (!blingProductId && prod.sku) {
+    blingProductId = await resolveBlingProductIdBySku(storeId, prod.sku).catch(() => null);
+    if (blingProductId) {
+      await db()
+        .from('products')
+        .update({ bling_product_id: blingProductId })
+        .eq('id', prod.id)
+        .eq('store_id', storeId);
+    }
+  }
+
+  if (!blingProductId) return { synced: false };
+
+  const clampedStock = Math.max(0, Math.floor(newStock));
+  const hasDelta = typeof delta === 'number' && Number.isFinite(delta) && delta !== 0;
+  const operation: 'E' | 'S' | 'B' = hasDelta ? (delta! > 0 ? 'E' : 'S') : 'B';
+  const quantity = hasDelta ? Math.abs(Math.trunc(delta!)) : clampedStock;
+  const observacoes = hasDelta
+    ? delta! > 0
+      ? `Entrada manual (+${quantity}) via Vendas 1:64`
+      : `Saída manual (-${quantity}) via Vendas 1:64`
+    : 'Ajuste de estoque via Vendas 1:64';
+
+  const nowIso = new Date().toISOString();
+  const { data: insertedEvent } = await db()
+    .from('bling_stock_sync_events')
+    .insert({
+      store_id: storeId,
+      product_id: prod.id,
+      bling_product_id: blingProductId,
+      order_id: null,
+      source: 'vendas164_order',
+      operation,
+      quantity,
+      resulting_stock: clampedStock,
+      status: 'pending',
+    })
+    .select('id')
+    .maybeSingle();
+
+  const eventRowId = insertedEvent?.id as string | undefined;
+
+  try {
+    const depositId = await ensureDefaultDeposit(storeId);
+    const response = await authorizedBlingRequest(storeId, 'estoques', {
+      method: 'POST',
+      body: {
+        produto: { id: blingProductId },
+        deposito: { id: depositId },
+        operacao: operation,
+        quantidade: quantity,
+        observacoes,
+      },
+    });
+
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      throw new Error(`HTTP ${response.status}: ${errBody.slice(0, 180) || 'Falha ao atualizar estoque no Bling.'}`);
+    }
+
+    const doneIso = new Date().toISOString();
+    await Promise.all([
+      eventRowId
+        ? db()
+            .from('bling_stock_sync_events')
+            .update({ status: 'sent', updated_at: doneIso })
+            .eq('id', eventRowId)
+        : Promise.resolve(),
+      db()
+        .from('bling_connections')
+        .update({ last_stock_sync_at: doneIso, last_stock_sync_error: null })
+        .eq('store_id', storeId),
+    ]);
+    return { synced: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Erro desconhecido ao enviar ajuste de estoque ao Bling.';
+    await Promise.all([
+      eventRowId
+        ? db()
+            .from('bling_stock_sync_events')
+            .update({ status: 'failed', error_message: message.slice(0, 300), updated_at: nowIso })
+            .eq('id', eventRowId)
+        : Promise.resolve(),
+      db()
+        .from('bling_connections')
+        .update({ last_stock_sync_error: message.slice(0, 300) })
+        .eq('store_id', storeId),
+    ]);
+    return { synced: false, error: message };
+  }
 }
 
 export async function processBlingStockWebhook(rawBody: string, signatureHeader: string | null) {
@@ -815,14 +981,14 @@ export async function processBlingStockWebhook(rawBody: string, signatureHeader:
 
   let { data: matchedProducts } = await db()
     .from('products')
-    .select('id, store_id, stock, bling_product_id')
+    .select('id, store_id, stock, initial_stock, bling_product_id')
     .eq('bling_product_id', parsed.blingProductId);
 
   if ((!matchedProducts || matchedProducts.length === 0) && parsed.sku) {
     const { data: skuMatches } = await db()
       .from('products')
-      .select('id, store_id, stock, bling_product_id, sku')
-      .eq('sku', parsed.sku);
+      .select('id, store_id, stock, initial_stock, bling_product_id, sku')
+      .ilike('sku', parsed.sku);
     if (skuMatches && skuMatches.length > 0) {
       matchedProducts = skuMatches;
     }
@@ -849,7 +1015,13 @@ export async function processBlingStockWebhook(rawBody: string, signatureHeader:
   const pendingSince = new Date(Date.now() - 30 * 1000).toISOString();
   let updatedCount = 0;
 
-  for (const prod of matchedProducts as Array<{ id: string; store_id: string; stock: number; bling_product_id: number | null }>) {
+  for (const prod of matchedProducts as Array<{
+    id: string;
+    store_id: string;
+    stock: number;
+    initial_stock?: number | null;
+    bling_product_id: number | null;
+  }>) {
     const conn = connByStore.get(prod.store_id);
     if (!conn) continue;
 
@@ -881,15 +1053,33 @@ export async function processBlingStockWebhook(rawBody: string, signatureHeader:
       continue;
     }
 
-    const newStock = resolveDepositStock(parsed, conn.default_deposit_id);
+    let newStock = resolveDepositStock(parsed, conn.default_deposit_id);
+    const missingDepositMatch =
+      parsed.eventType.toLowerCase().includes('created') &&
+      Boolean(conn.default_deposit_id) &&
+      !parsed.depositBalances.some((entry) => entry.depositId === conn.default_deposit_id);
+
+    if (newStock === null || missingDepositMatch) {
+      const freshStock = await fetchSingleProductStockFromBling(
+        prod.store_id,
+        parsed.blingProductId,
+        conn.default_deposit_id,
+      ).catch(() => null);
+      if (freshStock !== null) {
+        newStock = freshStock;
+      }
+    }
+
     if (newStock === null) continue;
 
     if (newStock !== prod.stock) {
-      const { error: updErr } = await db()
-        .from('products')
-        .update({ stock: newStock })
-        .eq('id', prod.id)
-        .eq('store_id', prod.store_id);
+      const { error: updErr } = await updateProductStockFromBling(
+        prod.store_id,
+        prod.id,
+        prod.stock,
+        prod.initial_stock,
+        newStock,
+      );
       if (!updErr) updatedCount += 1;
     }
 

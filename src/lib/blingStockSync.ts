@@ -96,7 +96,7 @@ export function parseBlingStockWebhook(payload: unknown): ParsedBlingStockWebhoo
   // Format 1: Bling API v3 standardized event payload ({ event, eventId, companyId, data })
   if (typeof root.event === 'string' && root.data && typeof root.data === 'object') {
     const eventLower = root.event.toLowerCase();
-    if (!eventLower.includes('stock')) return null;
+    if (!eventLower.includes('stock') && !eventLower.includes('estoque')) return null;
 
     const data = root.data as Record<string, any>;
     const blingProductId = toPositiveInt(data.produto?.id ?? data.idProduto ?? data.id);
@@ -114,8 +114,12 @@ export function parseBlingStockWebhook(payload: unknown): ParsedBlingStockWebhoo
       blingProductId,
       sku: toNonEmptyString(data.produto?.codigo ?? data.codigo),
       depositBalances,
-      totalVirtualStock: toFiniteNumber(data.saldoVirtualTotal ?? data.deposito?.saldoVirtual),
-      totalPhysicalStock: toFiniteNumber(data.saldoFisicoTotal ?? data.deposito?.saldoFisico),
+      totalVirtualStock: toFiniteNumber(
+        data.saldoVirtualTotal ?? data.saldoVirtual ?? data.deposito?.saldoVirtual ?? data.estoqueAtual,
+      ),
+      totalPhysicalStock: toFiniteNumber(
+        data.saldoFisicoTotal ?? data.saldoFisico ?? data.deposito?.saldoFisico ?? data.deposito?.saldo ?? data.estoqueAtual,
+      ),
     };
   }
 

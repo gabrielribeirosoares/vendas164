@@ -137,3 +137,20 @@ export const syncBlingOrdersStockServer = createServerFn({ method: 'POST' })
     if (authorizedIds.size === 0) return { processed: 0 };
     return (await import('./bling.server')).reconcileOrdersStockWithBling(Array.from(authorizedIds));
   });
+
+export const syncBlingManualStockServer = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .validator((data: unknown) => storeSchema.extend({
+    productId: z.string().uuid(),
+    newStock: z.number().int().min(0),
+    delta: z.number().int().optional(),
+  }).parse(data))
+  .handler(async ({ data, context }) => {
+    await assertOwner(context.supabase, context.userId, data.storeId);
+    return (await import('./bling.server')).syncManualProductStockWithBling(
+      data.storeId,
+      data.productId,
+      data.newStock,
+      data.delta,
+    );
+  });
