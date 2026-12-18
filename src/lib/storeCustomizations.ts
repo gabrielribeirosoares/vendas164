@@ -19,6 +19,28 @@ export function saveStoreBanner(storeId: string, bannerText: string) {
   }
 }
 
+export function getStoreShowOutOfStock(storeId: string, dbValue?: boolean | null): boolean {
+  if (typeof dbValue === "boolean") return dbValue;
+  if (!storeId) return true;
+  try {
+    const raw = localStorage.getItem(`minipre_store_show_out_of_stock_${storeId}`);
+    if (raw === "false") return false;
+    if (raw === "true") return true;
+    return true;
+  } catch (e) {
+    return true;
+  }
+}
+
+export function saveStoreShowOutOfStock(storeId: string, showOutOfStock: boolean) {
+  if (!storeId) return;
+  try {
+    localStorage.setItem(`minipre_store_show_out_of_stock_${storeId}`, String(showOutOfStock));
+  } catch (e) {
+    // ignore
+  }
+}
+
 export function getProductBadge(productId: string, dbBadge?: string | null): string {
   if (typeof dbBadge === "string") return dbBadge.trim();
   if (!productId) return "";

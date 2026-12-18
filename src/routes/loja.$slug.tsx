@@ -24,7 +24,7 @@ import { formatStockRemaining } from "@/lib/stock";
 import { useSession } from "@/lib/session";
 import { useCartStore } from "@/lib/cart";
 import { saveCustomerToCache } from "@/lib/customerCache";
-import { getReadableTextColor, getStoreBanner, getProductBadge } from "@/lib/storeCustomizations";
+import { getReadableTextColor, getStoreBanner, getProductBadge, getStoreShowOutOfStock } from "@/lib/storeCustomizations";
 import { StoreReviewsSection } from "@/components/StoreReviewsSection";
 import { StoreProductCard } from "@/components/store/StoreProductCard";
 import { StoreLoyaltyBanner } from "@/components/store/StoreLoyaltyBanner";
@@ -237,6 +237,7 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
   });
 
   const store = data?.store;
+  const storeShowsOutOfStock = store ? getStoreShowOutOfStock(store.id, store.show_out_of_stock) : true;
 
   const { data: pendingOrdersCount = 0 } = useQuery({
     queryKey: ["store-pending-orders-count", user?.id, store?.id],
@@ -263,7 +264,7 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
     isFetching: isCatalogFetching,
     refetch: refetchCatalog,
   } = useQuery({
-    queryKey: ["catalog-page", store?.id, deferredSearchQuery, selectedBrand, selectedScale, selectedType, onlyInStock, sortBy, currentPage, itemsPerPage],
+    queryKey: ["catalog-page", store?.id, deferredSearchQuery, selectedBrand, selectedScale, selectedType, onlyInStock, storeShowsOutOfStock, sortBy, currentPage, itemsPerPage],
     enabled: !!store?.id,
     placeholderData: (previous) => previous,
     staleTime: 2 * 60 * 1000,
@@ -274,7 +275,7 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
         _brand: selectedBrand,
         _scale: selectedScale,
         _type: selectedType,
-        _in_stock: onlyInStock,
+        _in_stock: !storeShowsOutOfStock || onlyInStock,
         _sort: sortBy,
         _page: currentPage,
         _page_size: itemsPerPage,
@@ -816,15 +817,17 @@ export function StoreView({ slug: slugProp }: { slug?: string } = {}) {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-               <Button
-                variant={onlyInStock ? "default" : "outline"}
-                size="sm"
-                className="h-9 text-xs px-3 gap-1.5 rounded-full"
-                onClick={() => setOnlyInStock(!onlyInStock)}
-                style={onlyInStock ? { backgroundColor: themeColor, color: themeTextColor } : undefined}
-              >
-                <span>Somente em estoque</span>
-              </Button>
+              {storeShowsOutOfStock && (
+                <Button
+                  variant={onlyInStock ? "default" : "outline"}
+                  size="sm"
+                  className="h-9 text-xs px-3 gap-1.5 rounded-full"
+                  onClick={() => setOnlyInStock(!onlyInStock)}
+                  style={onlyInStock ? { backgroundColor: themeColor, color: themeTextColor } : undefined}
+                >
+                  <span>Somente em estoque</span>
+                </Button>
+              )}
 
               <div className="flex items-center rounded-full border border-border/40 p-0.5 bg-card/60">
                 <button

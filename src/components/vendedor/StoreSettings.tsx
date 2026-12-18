@@ -8,10 +8,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { PhoneInput } from '@/components/PhoneInput';
 import { DEFAULT_PRESET_BRANDS, getStoreBrands, saveStoreBrands } from '@/lib/brands';
-import { getReadableTextColor, getStoreBanner, saveStoreBanner } from '@/lib/storeCustomizations';
+import { getReadableTextColor, getStoreBanner, getStoreShowOutOfStock, saveStoreBanner, saveStoreShowOutOfStock } from '@/lib/storeCustomizations';
 import { getStoreStockDisplayThreshold, saveStoreStockDisplayThreshold } from '@/lib/stock';
 import { uploadImage } from '@/lib/upload';
 import { getImageUploadErrorMessage } from '@/lib/imageOptimization';
@@ -51,6 +52,9 @@ export function BrandingTab({ store, userId }: { store: Store; userId: string })
     const val = getStoreStockDisplayThreshold(store.id, store.stock_display_threshold);
     return val !== null ? val.toString() : "";
   });
+  const [showOutOfStock, setShowOutOfStock] = useState<boolean>(() =>
+    getStoreShowOutOfStock(store.id, store.show_out_of_stock)
+  );
   const [saving, setSaving] = useState(false);
   const [selectedBrands, setSelectedBrands] = useState<string[]>(() =>
     Array.isArray(store.custom_brands) && store.custom_brands.length > 0
@@ -103,6 +107,7 @@ export function BrandingTab({ store, userId }: { store: Store; userId: string })
     saveStoreBanner(store.id, form.banner);
     const parsedThreshold = stockThreshold.trim() ? parseInt(stockThreshold, 10) : null;
     saveStoreStockDisplayThreshold(store.id, parsedThreshold && parsedThreshold > 0 ? parsedThreshold : null);
+    saveStoreShowOutOfStock(store.id, showOutOfStock);
 
     // Verificar se já existe OUTRA loja cadastrada com o mesmo slug
     const { data: existing } = await supabase
@@ -124,6 +129,7 @@ export function BrandingTab({ store, userId }: { store: Store; userId: string })
       description: form.description.trim() || null,
       banner_text: form.banner.trim() || null,
       stock_display_threshold: parsedThreshold && parsedThreshold > 0 ? parsedThreshold : null,
+      show_out_of_stock: showOutOfStock,
       custom_brands: selectedBrands,
       whatsapp_number: form.whatsapp_number.trim() || null,
       primary_color: form.primary_color,
@@ -158,12 +164,14 @@ export function BrandingTab({ store, userId }: { store: Store; userId: string })
         error.message?.includes("pix_key") ||
         error.message?.includes("banner_text") ||
         error.message?.includes("stock_display_threshold") ||
+        error.message?.includes("show_out_of_stock") ||
         error.message?.includes("custom_brands") ||
         (error as any).status === 400)
     ) {
       delete updatePayload.pix_key;
       delete updatePayload.banner_text;
       delete updatePayload.stock_display_threshold;
+      delete updatePayload.show_out_of_stock;
       delete updatePayload.custom_brands;
       const retry = await supabase.from("stores").update(updatePayload).eq("id", store.id);
       error = retry.error;
@@ -401,6 +409,24 @@ export function BrandingTab({ store, userId }: { store: Store; userId: string })
                   "Deixe 0 ou em branco para sempre exibir a quantidade numérica exata na vitrine."
                 )}
               </p>
+
+              <div className="flex items-start justify-between gap-4 pt-3 border-t border-border/50">
+                <div className="space-y-1">
+                  <Label htmlFor="show-out-of-stock-switch" className="text-sm font-medium cursor-pointer">
+                    Exibir produtos com estoque zerado na vitrine
+                  </Label>
+                  <p className="text-[11px] text-muted-foreground">
+                    {showOutOfStock
+                      ? "Itens esgotados continuam visíveis na loja e permitem que clientes entrem na fila de espera."
+                      : "Itens com estoque 0 ficam ocultos da vitrine automaticamente até receberem reposição."}
+                  </p>
+                </div>
+                <Switch
+                  id="show-out-of-stock-switch"
+                  checked={showOutOfStock}
+                  onCheckedChange={setShowOutOfStock}
+                />
+              </div>
             </div>
 
             {/* SEÇÃO DE CORES DA LOJA */}

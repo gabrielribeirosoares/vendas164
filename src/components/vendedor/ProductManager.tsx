@@ -560,14 +560,14 @@ export function ProductsTab({
     let { error } = await supabase.from("products").update({
       stock: newStock,
       initial_stock: newInitial,
-      is_open: newStock > 0 ? product.is_open : false,
+      is_open: product.is_open,
     }).eq("id", product.id);
 
     // Se a coluna initial_stock ainda não existir no banco, tenta sem ela
     if (error && ((error as any).status === 400 || error.message?.includes("initial_stock"))) {
       const retry = await supabase.from("products").update({
         stock: newStock,
-        is_open: newStock > 0 ? product.is_open : false,
+        is_open: product.is_open,
       }).eq("id", product.id);
       error = retry.error;
     }
