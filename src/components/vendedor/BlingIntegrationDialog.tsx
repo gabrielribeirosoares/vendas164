@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Package, RefreshCw, Download, Search, Sparkles, Key, ExternalLink, Settings, Unplug, Upload, CheckCircle2, ImageOff, Copy, ArrowLeftRight } from "lucide-react";
+import { Package, RefreshCw, Download, Search, Sparkles, Key, ExternalLink, Settings, Unplug, Upload, CheckCircle2, ImageOff, ArrowLeftRight } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { brl, slugify } from "@/lib/format";
@@ -73,6 +73,7 @@ export function BlingIntegrationDialog({
   const [importMode, setImportMode] = useState<"pronta_entrega" | "pre_venda">(defaultImportMode);
   const [importing, setImporting] = useState(false);
   const [searchFilter, setSearchFilter] = useState("");
+  const [hideAlreadyImported, setHideAlreadyImported] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [authenticating, setAuthenticating] = useState(false);
   const [imageQualityIssues, setImageQualityIssues] = useState<ImageQualityIssue[]>([]);
@@ -94,6 +95,58 @@ export function BlingIntegrationDialog({
     staleTime: 5 * 60 * 1000,
     queryFn: () => listBlingDepositsServer({ data: { storeId } }),
   });
+
+  const existingProductsQuery = useQuery({
+    queryKey: ["bling-existing-products", storeId],
+    enabled: open && isConnected,
+    staleTime: 30 * 1000,
+    queryFn: async () => {
+      const full = await (supabase.from("products") as any)
+        .select("id, sku, bling_product_id")
+        .eq("store_id", storeId);
+
+      if (!full.error) {
+        return (full.data ?? []) as Array<{ id: string; sku: string | null; bling_product_id: number | null }>;
+      }
+      if (full.error.code === "PGRST204" || full.error.code === "42703") {
+        const basic = await supabase
+          .from("products")
+          .select("id, sku")
+          .eq("store_id", storeId);
+        if (basic.error) throw basic.error;
+        return (basic.data ?? []).map((p) => ({
+          id: p.id,
+          sku: p.sku,
+          bling_product_id: null as number | null,
+        }));
+      }
+      throw full.error;
+    },
+  });
+
+  const { existingByBlingId, existingBySku } = useMemo(() => {
+    const byBlingId = new Map<number, string>();
+    const bySku = new Map<string, string>();
+    for (const row of existingProductsQuery.data ?? []) {
+      if (row.bling_product_id) {
+        byBlingId.set(Number(row.bling_product_id), row.id);
+      }
+      if (row.sku?.trim()) {
+        bySku.set(row.sku.trim().toLowerCase(), row.id);
+      }
+    }
+    return { existingByBlingId: byBlingId, existingBySku: bySku };
+  }, [existingProductsQuery.data]);
+
+  function findExistingProductId(item: BlingProduct): string | null {
+    const byId = existingByBlingId.get(item.id);
+    if (byId) return byId;
+    const normalizedSku = item.codigo?.trim().toLowerCase();
+    if (normalizedSku) {
+      return existingBySku.get(normalizedSku) ?? null;
+    }
+    return null;
+  }
 
   useEffect(() => {
     // Remove legacy credentials from this browser; never upload or reuse them.
@@ -196,45 +249,95 @@ export function BlingIntegrationDialog({
     return officialBrand?.trim() || "Colecionáveis";
   }
 
-  const filteredBlingProducts = blingProducts.filter((p) => {
+  const isImported = (p: BlingProduct) => Boolean(findExistingProductId(p));
+
+  const searchMatchedProducts = blingProducts.filter((p) => {
     if (!searchFilter.trim()) return true;
     const q = searchFilter.toLowerCase().trim();
     return p.nome.toLowerCase().includes(q) || (p.codigo && p.codigo.toLowerCase().includes(q));
   });
 
-  // Itens a serem importados (respeita o filtro ativo)
-  const itemsToImport = searchFilter.trim()
-    ? filteredBlingProducts.filter((p) => selectedProductIds.includes(p.id))
-    : blingProducts.filter((p) => selectedProductIds.includes(p.id));
+  const filteredBlingProducts = hideAlreadyImported
+    ? searchMatchedProducts.filter((p) => !isImported(p))
+    : searchMatchedProducts;
+
+  const alreadyImportedCount = searchMatchedProducts.filter(isImported).length;
+  const importableFilteredProducts = filteredBlingProducts.filter((p) => !isImported(p));
+
+  // Itens a serem importados (respeita o filtro ativo e ignora já importados)
+  const itemsToImport = (searchFilter.trim() ? filteredBlingProducts : blingProducts).filter(
+    (p) => selectedProductIds.includes(p.id) && !isImported(p),
+  );
 
   const isAllFilteredSelected =
-    filteredBlingProducts.length > 0 &&
-    filteredBlingProducts.every((p) => selectedProductIds.includes(p.id));
+    importableFilteredProducts.length > 0 &&
+    importableFilteredProducts.every((p) => selectedProductIds.includes(p.id));
 
   function toggleSelectAllFiltered() {
+    const importableIds = new Set(importableFilteredProducts.map((p) => p.id));
     if (isAllFilteredSelected) {
-      const filteredIds = new Set(filteredBlingProducts.map((p) => p.id));
-      setSelectedProductIds((prev) => prev.filter((id) => !filteredIds.has(id)));
+      setSelectedProductIds((prev) => prev.filter((id) => !importableIds.has(id)));
     } else {
-      const filteredIds = filteredBlingProducts.map((p) => p.id);
-      setSelectedProductIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+      setSelectedProductIds((prev) => Array.from(new Set([...prev, ...importableIds])));
     }
   }
 
   // Importar os produtos selecionados para o banco de dados da loja
   async function handleImportProducts() {
     if (itemsToImport.length === 0) {
-      toast.error("Selecione pelo menos um produto visível para importar.");
+      toast.error("Selecione pelo menos um produto novo para importar.");
       return;
     }
 
     setImporting(true);
     try {
       let successCount = 0;
+      let skippedCount = 0;
       let thumbnailCount = 0;
       const qualityIssues: ImageQualityIssue[] = [];
+      const seenBlingIds = new Set<number>(existingByBlingId.keys());
+      const seenSkus = new Set<string>(existingBySku.keys());
 
       for (const item of itemsToImport) {
+        const normalizedSku = item.codigo?.trim().toLowerCase() || "";
+        if (seenBlingIds.has(item.id) || (normalizedSku && seenSkus.has(normalizedSku))) {
+          skippedCount++;
+          continue;
+        }
+
+        let liveExistingId = findExistingProductId(item);
+        if (!liveExistingId) {
+          const byBling = await (supabase.from("products") as any)
+            .select("id")
+            .eq("store_id", storeId)
+            .eq("bling_product_id", item.id)
+            .maybeSingle();
+          if (!byBling.error && byBling.data?.id) {
+            liveExistingId = byBling.data.id;
+          } else if (item.codigo?.trim()) {
+            const bySkuRes = await supabase
+              .from("products")
+              .select("id")
+              .eq("store_id", storeId)
+              .ilike("sku", item.codigo.trim())
+              .maybeSingle();
+            if (bySkuRes.data?.id) {
+              liveExistingId = bySkuRes.data.id;
+              await (supabase.from("products") as any)
+                .update({ bling_product_id: item.id })
+                .eq("id", liveExistingId)
+                .eq("store_id", storeId);
+            }
+          }
+        }
+
+        if (liveExistingId) {
+          skippedCount++;
+          seenBlingIds.add(item.id);
+          if (normalizedSku) seenSkus.add(normalizedSku);
+          continue;
+        }
+
         const stockQty = Number(item.estoque?.saldoVirtualTotal ?? 1);
         const isPreVenda = importMode === "pre_venda";
         let officialBrand = getBlingBrandDescription(item.marca);
@@ -304,6 +407,8 @@ export function BlingIntegrationDialog({
           console.error("Erro ao importar item:", item.nome, error);
         } else {
           successCount++;
+          seenBlingIds.add(item.id);
+          if (normalizedSku) seenSkus.add(normalizedSku);
           if (!isPreVenda && insertedProduct?.id) {
             saveProductCategory(insertedProduct.id, "pronta_entrega");
           }
@@ -320,12 +425,23 @@ export function BlingIntegrationDialog({
         }
       }
 
+      setSelectedProductIds([]);
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["bling-existing-products", storeId] }),
+        queryClient.invalidateQueries({ queryKey: ["bling-connection", storeId] }),
         queryClient.invalidateQueries({ queryKey: ["store-products", storeId] }),
         queryClient.invalidateQueries({ queryKey: ["products"] }),
         queryClient.invalidateQueries({ queryKey: ["catalog-page"] }),
       ]);
-      toast.success(`🎉 ${successCount} produtos importados com sucesso para ${storeName}!`);
+      if (successCount > 0) {
+        toast.success(
+          skippedCount > 0
+            ? `${successCount} produto(s) importado(s) para ${storeName} (${skippedCount} já importado(s) ignorado(s)).`
+            : `${successCount} produto(s) importado(s) com sucesso para ${storeName}!`,
+        );
+      } else if (skippedCount > 0) {
+        toast.info("Todos os itens selecionados já estavam importados na loja.");
+      }
       if (thumbnailCount > 0) {
         toast.warning(`${thumbnailCount} produto(s) precisam de uma foto melhor. Você pode corrigi-los agora.`, {
           duration: 9000,
@@ -433,6 +549,7 @@ export function BlingIntegrationDialog({
       const res = await syncBlingStoreStockServer({ data: { storeId } });
       await Promise.all([
         connection.refetch(),
+        queryClient.invalidateQueries({ queryKey: ["bling-existing-products", storeId] }),
         queryClient.invalidateQueries({ queryKey: ["store-products", storeId] }),
         queryClient.invalidateQueries({ queryKey: ["products"] }),
         queryClient.invalidateQueries({ queryKey: ["catalog-page"] }),
@@ -477,10 +594,6 @@ export function BlingIntegrationDialog({
       setSavingSyncSettings(false);
     }
   }
-
-  const webhookUrl = typeof window !== "undefined"
-    ? `${window.location.origin}/api/bling/webhook`
-    : "https://vendas164.com.br/api/bling/webhook";
 
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
@@ -713,34 +826,6 @@ export function BlingIntegrationDialog({
                   Último erro de sincronização: {connection.data.lastStockSyncError}
                 </p>
               )}
-
-              <details className="text-[11px] text-muted-foreground">
-                <summary className="cursor-pointer font-medium text-foreground/80 hover:text-foreground">
-                  Configurar Webhook no painel do Bling (tempo real)
-                </summary>
-                <div className="mt-2 space-y-1.5 rounded-lg border border-border/40 bg-background/70 p-2.5">
-                  <p>
-                    No painel de desenvolvedor do Bling, ative o escopo <strong>Estoques</strong> e aponte o webhook de estoque para:
-                  </p>
-                  <div className="flex items-center gap-1.5">
-                    <code className="flex-1 truncate rounded border border-border/40 bg-muted/50 px-2 py-1 font-mono text-[11px] text-foreground select-all">
-                      {webhookUrl}
-                    </code>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      className="h-7 px-2 text-[11px] gap-1 shrink-0"
-                      onClick={() => {
-                        navigator.clipboard.writeText(webhookUrl);
-                        toast.success("URL do webhook copiada!");
-                      }}
-                    >
-                      <Copy className="size-3" /> Copiar
-                    </Button>
-                  </div>
-                </div>
-              </details>
             </div>
           )}
 
@@ -804,39 +889,56 @@ export function BlingIntegrationDialog({
           {/* Lista de Produtos do Bling */}
           {blingProducts.length > 0 ? (
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs px-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs px-1">
                 <span className="font-semibold text-muted-foreground">
-                  {filteredBlingProducts.length} miniaturas encontradas no Bling:
+                  {importableFilteredProducts.length} novo(s) de {searchMatchedProducts.length} no Bling
+                  {alreadyImportedCount > 0 && ` (${alreadyImportedCount} já importado(s))`}
                 </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-6 text-[11px] text-primary"
-                  onClick={toggleSelectAllFiltered}
-                >
-                  {isAllFilteredSelected ? "Desmarcar Todos" : "Marcar Todos"}
-                </Button>
+                <div className="flex items-center gap-3">
+                  {alreadyImportedCount > 0 && (
+                    <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground cursor-pointer">
+                      <Checkbox
+                        checked={hideAlreadyImported}
+                        onCheckedChange={(checked) => setHideAlreadyImported(checked === true)}
+                      />
+                      <span>Ocultar já importados</span>
+                    </label>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 text-[11px] text-primary"
+                    disabled={importableFilteredProducts.length === 0}
+                    onClick={toggleSelectAllFiltered}
+                  >
+                    {isAllFilteredSelected ? "Desmarcar Novos" : "Marcar Novos"}
+                  </Button>
+                </div>
               </div>
 
               <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                 {filteredBlingProducts.map((item) => {
-                  const isSelected = selectedProductIds.includes(item.id);
+                  const alreadyImported = isImported(item);
+                  const isSelected = !alreadyImported && selectedProductIds.includes(item.id);
                   return (
                     <div
                       key={item.id}
                       onClick={() => {
+                        if (alreadyImported) return;
                         setSelectedProductIds((prev) =>
                           prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]
                         );
                       }}
-                      className={`border rounded-xl p-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                        isSelected
-                          ? "border-primary/50 bg-primary/5 shadow-sm"
-                          : "border-border/60 bg-card hover:border-border"
+                      className={`border rounded-xl p-2.5 flex items-center justify-between gap-3 transition-colors ${
+                        alreadyImported
+                          ? "border-border/40 bg-muted/20 opacity-70 cursor-not-allowed"
+                          : isSelected
+                            ? "border-primary/50 bg-primary/5 shadow-sm cursor-pointer"
+                            : "border-border/60 bg-card hover:border-border cursor-pointer"
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <Checkbox checked={isSelected} onCheckedChange={() => {}} />
+                        <Checkbox checked={isSelected} disabled={alreadyImported} onCheckedChange={() => {}} />
 
                         {item.imagemURL ? (
                           <img
@@ -851,7 +953,14 @@ export function BlingIntegrationDialog({
                         )}
 
                         <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-xs text-foreground truncate">{item.nome}</p>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <p className="font-semibold text-xs text-foreground truncate">{item.nome}</p>
+                            {alreadyImported && (
+                              <Badge variant="outline" className="shrink-0 bg-emerald-500/10 text-emerald-600 border-emerald-500/30 text-[10px] py-0">
+                                Já importado
+                              </Badge>
+                            )}
+                          </div>
                           <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
                             {item.codigo && <span>SKU: {item.codigo}</span>}
                             <span>• Estoque: {item.estoque?.saldoVirtualTotal ?? 1} un</span>

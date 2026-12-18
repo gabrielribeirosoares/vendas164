@@ -193,7 +193,12 @@ test("bidirectional Bling sync is wired across checkout, manual reservations, ca
   assert.match(blingDialog, /bling_product_id: item\.id/);
   assert.match(blingDialog, /Sincronizar estoque agora/);
   assert.match(blingDialog, /syncBlingStoreStockServer/);
-  assert.match(blingDialog, /\/api\/bling\/webhook/);
+  assert.doesNotMatch(blingDialog, /Configurar Webhook no painel do Bling/);
+  assert.match(blingDialog, /bling-existing-products/);
+  assert.match(blingDialog, /Já importado/);
+  assert.match(blingDialog, /Ocultar já importados/);
+  assert.match(blingDialog, /importableFilteredProducts/);
+  assert.match(blingDialog, /!isImported\(p\)/);
 
   assert.match(webhookRoute, /x-bling-signature-256/);
   assert.match(webhookRoute, /processBlingStockWebhook/);
