@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PhoneInput } from "@/components/PhoneInput";
 import { supabase } from "@/integrations/supabase/client";
+import { BuyerFiscalDialog } from "@/components/BuyerFiscalDialog";
 
 interface EditProfileDialogProps {
   user: any;
@@ -25,6 +26,7 @@ export function EditProfileDialog({ user, open, onOpenChange }: EditProfileDialo
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
+  const [fiscalDialogOpen, setFiscalDialogOpen] = useState(false);
 
   const { data: profile } = useQuery({
     queryKey: ["profile", user?.id],
@@ -115,6 +117,16 @@ export function EditProfileDialog({ user, open, onOpenChange }: EditProfileDialo
             <PhoneInput id="prof-phone" value={phone} onChange={setPhone} />
           </div>
 
+          <div className="rounded-lg border border-border/50 bg-muted/20 p-3 flex items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <p className="text-xs font-medium">Dados fiscais para NF-e</p>
+              <p className="text-[11px] text-muted-foreground">CPF/CNPJ e endereço usados em lojas que emitem nota fiscal.</p>
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={() => setFiscalDialogOpen(true)}>
+              Editar dados
+            </Button>
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
@@ -125,6 +137,12 @@ export function EditProfileDialog({ user, open, onOpenChange }: EditProfileDialo
           </div>
         </form>
       </DialogContent>
+      <BuyerFiscalDialog
+        open={fiscalDialogOpen}
+        onOpenChange={setFiscalDialogOpen}
+        user={user}
+        confirmLabel="Salvar dados fiscais"
+      />
     </Dialog>
   );
 }

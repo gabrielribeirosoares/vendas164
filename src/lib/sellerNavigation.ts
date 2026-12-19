@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Coins, Car, Clock, CreditCard, Package, Palette, ShieldCheck, Truck, UserRound, Zap } from "lucide-react";
+import { Coins, Car, Clock, CreditCard, FileText, Package, Palette, ShieldCheck, Truck, UserRound, Zap } from "lucide-react";
 type SellerSection = {
   group: "Operação" | "Configuração" | "Administração";
   title: string;
@@ -70,6 +70,13 @@ export const SECTIONS: Record<string, SellerSection> = {
     description: "Configure InfinitePay, Mercado Pago ou chave PIX direta para receber do seu jeito.",
     icon: CreditCard,
     accent: "text-emerald-500 bg-emerald-500/10",
+  },
+  fiscal: {
+    group: "Configuração",
+    title: "Fiscal / NF-e",
+    description: "Configure CNPJ, série, tributação e emissão direta de NF-e para a SEFAZ.",
+    icon: FileText,
+    accent: "text-sky-500 bg-sky-500/10",
   },
   admin_moderation: {
     group: "Administração",

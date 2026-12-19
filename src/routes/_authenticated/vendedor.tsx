@@ -58,6 +58,7 @@ const OrdersTab = lazy(() => import("@/components/vendedor/OrderManager").then((
 const ProductsTab = lazy(() => import("@/components/vendedor/ProductManager").then((m) => ({ default: m.ProductsTab })));
 const ClientsTab = lazy(() => import("@/components/vendedor/ClientsManager").then((m) => ({ default: m.ClientsTab })));
 const PaymentSettingsTab = lazy(() => import("@/components/vendedor/PaymentSettingsTab").then((m) => ({ default: m.PaymentSettingsTab })));
+const FiscalSettingsTab = lazy(() => import("@/components/vendedor/FiscalSettingsTab").then((m) => ({ default: m.FiscalSettingsTab })));
 const TrackingIntegration = lazy(() => import("@/components/vendedor/TrackingIntegration").then((m) => ({ default: m.TrackingIntegration })));
 const WaitlistManager = lazy(() => import("@/components/vendedor/WaitlistManager").then((m) => ({ default: m.WaitlistManager })));
 const ManualReservationDialog = lazy(() => import("@/components/vendedor/ManualReservationDialog").then((m) => ({ default: m.ManualReservationDialog })));
@@ -810,6 +811,10 @@ function SellerDashboard() {
               storeName={store.name}
               legacyPixKey={store.pix_key || ""}
             />
+          </TabsContent>
+
+          <TabsContent value="fiscal" className="mt-5">
+            <FiscalSettingsTab store={store} />
           </TabsContent>
 
           {isAdmin && (

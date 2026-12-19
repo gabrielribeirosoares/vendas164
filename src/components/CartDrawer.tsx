@@ -25,12 +25,16 @@ import { useNavigate } from '@tanstack/react-router';
 import { useSession } from '@/lib/session';
 import { getProductCardImageUrl } from '@/lib/imageUrls';
 import { fetchStorePaymentConfig } from '@/lib/orderPayment';
+import { BuyerFiscalDialog } from '@/components/BuyerFiscalDialog';
+import { attachBuyerFiscalSnapshot, resolveBuyerFiscalForCheckout } from '@/lib/nfe/buyerFiscal';
+import type { BuyerFiscalProfile } from '@/lib/nfe/fiscalValidation';
 
 export function CartDrawer() {
   const [isOpen, setIsOpen] = useState(false);
   const [reserving, setReserving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [fiscalDialogOpen, setFiscalDialogOpen] = useState(false);
   const checkoutLock = useRef(false);
   const cart = useCartStore();
   const { user } = useSession();
@@ -70,7 +74,7 @@ export function CartDrawer() {
     return () => window.removeEventListener("vendas164:open-cart", handleOpenCart);
   }, []);
 
-  async function handleCheckout() {
+  async function handleCheckout(overrideFiscalProfile?: BuyerFiscalProfile) {
     if (checkoutLock.current || busy || cart.items.length === 0) return;
     if (!user) {
       setIsOpen(false);
@@ -84,6 +88,11 @@ export function CartDrawer() {
     try {
       const snapshotItems = [...cart.items];
       const snapshotStores = [...new Set(snapshotItems.map(item => item.storeId))];
+      const fiscalCheck = await resolveBuyerFiscalForCheckout(user.id, snapshotStores, overrideFiscalProfile);
+      if (fiscalCheck.requiresDialog) {
+        setFiscalDialogOpen(true);
+        return;
+      }
       const snapshotSignal = cart.getCartDownPaymentTotal();
       const hasPayableNow = snapshotSignal > 0 || snapshotItems.some(
         item => item.isProntaEntrega || (!item.hasNoSignal && item.totalPrice > 0),
@@ -105,6 +114,9 @@ export function CartDrawer() {
         expected_total: item.totalPrice,
         expected_signal: item.downPaymentToPay,
       })));
+      if (fiscalCheck.profile && orderIds.length > 0) {
+        await attachBuyerFiscalSnapshot(orderIds, fiscalCheck.profile);
+      }
       cart.clearCart();
       setIsOpen(false);
       
@@ -375,7 +387,7 @@ export function CartDrawer() {
               </div>
             </dl>
             <p className="text-xs text-muted-foreground">A confirmação cria suas reservas. Os pagamentos são acompanhados no painel de cada pedido.</p>
-            <Button className="h-12 w-full text-base font-semibold" disabled={busy} onClick={handleCheckout}>
+            <Button className="h-12 w-full text-base font-semibold" disabled={busy} onClick={() => void handleCheckout()}>
               {reserving ? (
                 <>
                   <Loader2 className="mr-2 size-5 animate-spin" />
@@ -391,6 +403,13 @@ export function CartDrawer() {
           </div>
         )}
       </SheetContent>
+      <BuyerFiscalDialog
+        open={fiscalDialogOpen}
+        onOpenChange={setFiscalDialogOpen}
+        user={user}
+        confirmLabel="Salvar e confirmar reserva"
+        onConfirm={(savedProfile) => void handleCheckout(savedProfile)}
+      />
     </Sheet>
   );
 }

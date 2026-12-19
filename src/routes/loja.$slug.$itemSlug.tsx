@@ -26,6 +26,9 @@ import { getProductBadge, getReadableTextColor } from "@/lib/storeCustomizations
 import { BrandMiniaturesMarquee } from "@/components/store/BrandMiniaturesMarquee";
 import { getProductImageUrls } from "@/lib/imageUrls";
 import { fetchStorePaymentConfig } from "@/lib/orderPayment";
+import { BuyerFiscalDialog } from "@/components/BuyerFiscalDialog";
+import { attachBuyerFiscalSnapshot, resolveBuyerFiscalForCheckout } from "@/lib/nfe/buyerFiscal";
+import type { BuyerFiscalProfile } from "@/lib/nfe/fiscalValidation";
 
 const fetchProductBySlugs = createServerFn({ method: "GET" })
   .validator((d: { slug: string; itemSlug: string }) => d)
@@ -173,6 +176,7 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
   const [selectedInstallment, setSelectedInstallment] = useState<number>(1);
   const [reserving, setReserving] = useState<boolean>(false);
   const [buyingNow, setBuyingNow] = useState<boolean>(false);
+  const [fiscalDialogOpen, setFiscalDialogOpen] = useState<boolean>(false);
   const buyNowLockRef = useRef(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState<number>(0);
   const [lightboxOpen, setLightboxOpen] = useState<boolean>(false);
@@ -327,7 +331,7 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
     }
   }
 
-  async function handleBuyNow() {
+  async function handleBuyNow(overrideFiscalProfile?: BuyerFiscalProfile) {
     if (!product || buyingNow || buyNowLockRef.current) return;
     if (needsColor && product.stock > 0) return toast.error("Escolha as opções antes de continuar.");
     if (selectedVariant && product.stock > 0 && availableStock <= 0) return toast.error("Esta cor está esgotada. Escolha outra cor.");
@@ -364,6 +368,11 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
       });
     }
     try {
+      const fiscalCheck = await resolveBuyerFiscalForCheckout(user.id, [targetStoreId], overrideFiscalProfile);
+      if (fiscalCheck.requiresDialog) {
+        setFiscalDialogOpen(true);
+        return;
+      }
       const orderIds = await checkoutCart(crypto.randomUUID(), [{
         product_id: product.id,
         variant_id: selectedVariant?.id,
@@ -372,6 +381,9 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
         expected_total: totalPriceCalculated,
         expected_signal: downPaymentToPay,
       }]);
+      if (fiscalCheck.profile && orderIds.length > 0) {
+        await attachBuyerFiscalSnapshot(orderIds, fiscalCheck.profile);
+      }
       if (orderIds[0]) {
         notifySellerNewOrderServer({ data: { orderId: orderIds[0] } }).catch(console.error);
       }
@@ -821,7 +833,7 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
                   <Button
                     size="lg"
                     className="min-h-12 w-full rounded-xl text-sm font-bold text-white shadow-md transition-all"
-                    onClick={handleBuyNow}
+                    onClick={() => void handleBuyNow()}
                     style={{ backgroundColor: themeColor, color: themeTextColor }}
                     disabled={buyingNow || reserving || needsColor || (variants.length > 0 && availableStock === 0)}
                   >
@@ -951,6 +963,13 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
         </DialogContent>
       </Dialog>
 
+      <BuyerFiscalDialog
+        open={fiscalDialogOpen}
+        onOpenChange={setFiscalDialogOpen}
+        user={user}
+        confirmLabel="Salvar e finalizar compra"
+        onConfirm={(savedProfile) => void handleBuyNow(savedProfile)}
+      />
       <AppFooter storeInfo={product?.stores || undefined} />
     </div>
   );

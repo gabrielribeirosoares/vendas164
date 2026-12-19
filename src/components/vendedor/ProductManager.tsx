@@ -55,6 +55,12 @@ import { getStoreFullUrl } from "@/lib/subdomain";
 import { getStoreBrands, saveStoreBrands } from "@/lib/brands";
 import { getProductTotalStock } from "@/lib/stock";
 import { ProductPhotosInput } from "./ProductPhotosInput";
+import {
+  EMPTY_PRODUCT_FISCAL_FIELDS,
+  ProductFiscalFieldsSection,
+  stripFiscalColumns,
+  validateAndBuildProductFiscalPayload,
+} from "./ProductFiscalFieldsSection";
 import { getProductImageUrls } from "@/lib/imageUrls";
 import type { Tables } from "@/integrations/supabase/types";
 
@@ -84,6 +90,7 @@ const emptyProduct = {
   bulk_installment_price: "",
   category: "pre_venda",
   badge: "",
+  ...EMPTY_PRODUCT_FISCAL_FIELDS,
 };
 
 export function ProductsTab({
@@ -409,6 +416,8 @@ export function ProductsTab({
 
     const variantsError = validateVariants(variants);
     if (variantsError) return toast.error(variantsError);
+    const fiscalResult = validateAndBuildProductFiscalPayload(form);
+    if (fiscalResult.error) return toast.error(fiscalResult.error);
     setSaving(true);
     const isPronta = (form as any).category === "pronta_entrega" || mode === "pronta_entrega" || mode === "rodinhas";
     const isSemSinal = isPronta || (form as any).signal_rule === "sem_sinal";
@@ -453,9 +462,16 @@ export function ProductsTab({
       bulk_discount_price: (form as any).bulk_discount_price ? Number((form as any).bulk_discount_price) : null,
       bulk_has_installment_surcharge: (form as any).bulk_has_installment_surcharge === "true",
       bulk_installment_price: (form as any).bulk_has_installment_surcharge === "true" && (form as any).bulk_installment_price ? Number((form as any).bulk_installment_price) : null,
+      ...fiscalResult.payload,
     };
 
     let { error } = await supabase.from("products").insert(payload);
+
+    if (error && (error.code === "PGRST204" || error.message?.includes("fiscal_") || (error as any).status === 400)) {
+      stripFiscalColumns(payload);
+      const retry = await supabase.from("products").insert(payload);
+      error = retry.error;
+    }
 
     if (error && (error.code === "PGRST204" || error.message?.includes("custom_badge") || (error as any).status === 400)) {
       delete payload.custom_badge;
@@ -1047,6 +1063,19 @@ export function ProductsTab({
                 />
               </div></div>
               </details>
+
+              <ProductFiscalFieldsSection
+                values={{
+                  fiscal_ncm: form.fiscal_ncm,
+                  fiscal_cfop: form.fiscal_cfop,
+                  fiscal_origem: form.fiscal_origem,
+                  fiscal_unidade: form.fiscal_unidade,
+                  fiscal_csosn: form.fiscal_csosn,
+                  fiscal_ibs_cbs_cst: form.fiscal_ibs_cbs_cst,
+                  fiscal_ibs_cbs_cclasstrib: form.fiscal_ibs_cbs_cclasstrib,
+                }}
+                onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+              />
 
               <Button type="submit" className="w-full text-white font-semibold hover:opacity-90" style={{ backgroundColor: activeColor, color: activeTextColor }} disabled={saving}>
                 {saving && <Loader2 className="size-4 animate-spin" />} {mode === "rodinhas" ? "Publicar rodinhas" : mode === "pronta_entrega" ? "Publicar a pronta entrega" : "Publicar pré-venda"}
@@ -1819,6 +1848,7 @@ function EditProductDialog({
     bulk_discount_price: "",
     bulk_has_installment_surcharge: "false",
     bulk_installment_price: "",
+    ...EMPTY_PRODUCT_FISCAL_FIELDS,
   });
   const [variants, setVariants] = useState<ColorVariant[]>([]);
   const [saving, setSaving] = useState(false);
@@ -1868,6 +1898,13 @@ function EditProductDialog({
         bulk_has_installment_surcharge: (product as any).bulk_has_installment_surcharge ? "true" : "false",
         bulk_installment_price: (product as any).bulk_installment_price != null ? String((product as any).bulk_installment_price) : "",
         badge: getProductBadge(product.id, (product as any).custom_badge),
+        fiscal_ncm: (product as any).fiscal_ncm ?? "",
+        fiscal_cfop: (product as any).fiscal_cfop ?? "",
+        fiscal_origem: (product as any).fiscal_origem != null ? String((product as any).fiscal_origem) : "",
+        fiscal_unidade: (product as any).fiscal_unidade ?? "",
+        fiscal_csosn: (product as any).fiscal_csosn ?? "",
+        fiscal_ibs_cbs_cst: (product as any).fiscal_ibs_cbs_cst ?? "",
+        fiscal_ibs_cbs_cclasstrib: (product as any).fiscal_ibs_cbs_cclasstrib ?? "",
       } as any);
       setIsCustomBrand(false);
     }
@@ -1884,6 +1921,8 @@ function EditProductDialog({
 
     const variantsError = validateVariants(variants);
     if (variantsError) return toast.error(variantsError);
+    const fiscalResult = validateAndBuildProductFiscalPayload(form);
+    if (fiscalResult.error) return toast.error(fiscalResult.error);
     setSaving(true);
     const isPronta = (form as any).category === "pronta_entrega";
     const isSemSinal = isPronta || (form as any).signal_rule === "sem_sinal";
@@ -1937,18 +1976,26 @@ function EditProductDialog({
       bulk_discount_price: (form as any).bulk_discount_price ? Number((form as any).bulk_discount_price) : null,
       bulk_has_installment_surcharge: (form as any).bulk_has_installment_surcharge === "true",
       bulk_installment_price: (form as any).bulk_has_installment_surcharge === "true" && (form as any).bulk_installment_price ? Number((form as any).bulk_installment_price) : null,
+      ...fiscalResult.payload,
     };
 
     let update = supabase.from("products").update(payload).eq("id", product.id);
     if (payload.color_variants) update = update.eq("color_variants", JSON.stringify(product.color_variants || []));
-    const result = await update.select("id").maybeSingle();
+    let result = await update.select("id").maybeSingle();
     let error = result.error;
+    if (error && (error.code === "PGRST204" || error.message?.includes("fiscal_"))) {
+      stripFiscalColumns(payload);
+      let retryUpdate = supabase.from("products").update(payload).eq("id", product.id);
+      if (payload.color_variants) retryUpdate = retryUpdate.eq("color_variants", JSON.stringify(product.color_variants || []));
+      result = await retryUpdate.select("id").maybeSingle();
+      error = result.error;
+    }
     if (error && (error.code === "PGRST204" || error.message?.includes("custom_badge"))) {
       delete payload.custom_badge;
       let retryUpdate = supabase.from("products").update(payload).eq("id", product.id);
       if (payload.color_variants) retryUpdate = retryUpdate.eq("color_variants", JSON.stringify(product.color_variants || []));
-      const retryResult = await retryUpdate.select("id").maybeSingle();
-      error = retryResult.error;
+      result = await retryUpdate.select("id").maybeSingle();
+      error = result.error;
     }
     if (!error && !result.data) {
       setSaving(false);
@@ -2495,6 +2542,18 @@ function EditProductDialog({
           </div></div>
               </details>
 
+          <ProductFiscalFieldsSection
+            values={{
+              fiscal_ncm: form.fiscal_ncm,
+              fiscal_cfop: form.fiscal_cfop,
+              fiscal_origem: form.fiscal_origem,
+              fiscal_unidade: form.fiscal_unidade,
+              fiscal_csosn: form.fiscal_csosn,
+              fiscal_ibs_cbs_cst: form.fiscal_ibs_cbs_cst,
+              fiscal_ibs_cbs_cclasstrib: form.fiscal_ibs_cbs_cclasstrib,
+            }}
+            onChange={(patch) => setForm((prev) => ({ ...prev, ...patch }))}
+          />
 
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="outline" onClick={onClose}>

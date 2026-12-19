@@ -131,6 +131,7 @@ export type Database = {
           total_price: number
           tracking_code: string | null
           user_id: string
+          buyer_fiscal_snapshot?: Json | null
         }
         Insert: {
           variant_id?: string | null
@@ -153,6 +154,7 @@ export type Database = {
           total_price?: number
           tracking_code?: string | null
           user_id: string
+          buyer_fiscal_snapshot?: Json | null
         }
         Update: {
           variant_id?: string | null
@@ -175,6 +177,7 @@ export type Database = {
           total_price?: number
           tracking_code?: string | null
           user_id?: string
+          buyer_fiscal_snapshot?: Json | null
         }
         Relationships: [
           {
@@ -264,6 +267,14 @@ export type Database = {
           sku?: string | null
           observation?: string | null
           custom_badge?: string | null
+          fiscal_ncm?: string | null
+          fiscal_cfop?: string | null
+          fiscal_origem?: number | null
+          fiscal_unidade?: string | null
+          fiscal_csosn?: string | null
+          fiscal_cest?: string | null
+          fiscal_ibs_cbs_cst?: string | null
+          fiscal_ibs_cbs_cclasstrib?: string | null
         }
         Insert: {
           product_kind?: string
@@ -294,6 +305,14 @@ export type Database = {
           sku?: string | null
           observation?: string | null
           custom_badge?: string | null
+          fiscal_ncm?: string | null
+          fiscal_cfop?: string | null
+          fiscal_origem?: number | null
+          fiscal_unidade?: string | null
+          fiscal_csosn?: string | null
+          fiscal_cest?: string | null
+          fiscal_ibs_cbs_cst?: string | null
+          fiscal_ibs_cbs_cclasstrib?: string | null
         }
         Update: {
           product_kind?: string
@@ -324,6 +343,14 @@ export type Database = {
           sku?: string | null
           observation?: string | null
           custom_badge?: string | null
+          fiscal_ncm?: string | null
+          fiscal_cfop?: string | null
+          fiscal_origem?: number | null
+          fiscal_unidade?: string | null
+          fiscal_csosn?: string | null
+          fiscal_cest?: string | null
+          fiscal_ibs_cbs_cst?: string | null
+          fiscal_ibs_cbs_cclasstrib?: string | null
         }
         Relationships: [
           {
@@ -473,6 +500,336 @@ export type Database = {
           },
         ]
       }
+      store_fiscal_settings: {
+        Row: {
+          store_id: string
+          enabled: boolean
+          cnpj: string
+          razao_social: string
+          nome_fantasia: string | null
+          inscricao_estadual: string
+          inscricao_municipal: string | null
+          cnae: string | null
+          crt: number
+          cep: string
+          logradouro: string
+          numero: string
+          complemento: string | null
+          bairro: string
+          municipio: string
+          codigo_municipio_ibge: string
+          uf: string
+          telefone: string | null
+          environment: string
+          homologacao_tested_at: string | null
+          production_confirmed_at: string | null
+          nfe_series: number
+          default_ncm: string
+          default_cfop_intra: string
+          default_cfop_inter: string
+          default_origem: number
+          default_unidade: string
+          default_csosn: string
+          default_ibs_cbs_cst: string | null
+          default_ibs_cbs_cclasstrib: string | null
+          default_ibs_aliq: number | null
+          default_cbs_aliq: number | null
+          nat_op: string
+          info_complementar: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          store_id: string
+          enabled?: boolean
+          cnpj?: string
+          razao_social?: string
+          nome_fantasia?: string | null
+          inscricao_estadual?: string
+          inscricao_municipal?: string | null
+          cnae?: string | null
+          crt?: number
+          cep?: string
+          logradouro?: string
+          numero?: string
+          complemento?: string | null
+          bairro?: string
+          municipio?: string
+          codigo_municipio_ibge?: string
+          uf?: string
+          telefone?: string | null
+          environment?: string
+          homologacao_tested_at?: string | null
+          production_confirmed_at?: string | null
+          nfe_series?: number
+          default_ncm?: string
+          default_cfop_intra?: string
+          default_cfop_inter?: string
+          default_origem?: number
+          default_unidade?: string
+          default_csosn?: string
+          default_ibs_cbs_cst?: string | null
+          default_ibs_cbs_cclasstrib?: string | null
+          default_ibs_aliq?: number | null
+          default_cbs_aliq?: number | null
+          nat_op?: string
+          info_complementar?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          store_id?: string
+          enabled?: boolean
+          cnpj?: string
+          razao_social?: string
+          nome_fantasia?: string | null
+          inscricao_estadual?: string
+          inscricao_municipal?: string | null
+          cnae?: string | null
+          crt?: number
+          cep?: string
+          logradouro?: string
+          numero?: string
+          complemento?: string | null
+          bairro?: string
+          municipio?: string
+          codigo_municipio_ibge?: string
+          uf?: string
+          telefone?: string | null
+          environment?: string
+          homologacao_tested_at?: string | null
+          production_confirmed_at?: string | null
+          nfe_series?: number
+          default_ncm?: string
+          default_cfop_intra?: string
+          default_cfop_inter?: string
+          default_origem?: number
+          default_unidade?: string
+          default_csosn?: string
+          default_ibs_cbs_cst?: string | null
+          default_ibs_cbs_cclasstrib?: string | null
+          default_ibs_aliq?: number | null
+          default_cbs_aliq?: number | null
+          nat_op?: string
+          info_complementar?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      buyer_fiscal_profiles: {
+        Row: {
+          user_id: string
+          document_type: string
+          document_number: string
+          legal_name: string
+          ie: string | null
+          email: string | null
+          phone: string | null
+          cep: string
+          logradouro: string
+          numero: string
+          complemento: string | null
+          bairro: string
+          municipio: string
+          codigo_municipio_ibge: string
+          uf: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          user_id: string
+          document_type?: string
+          document_number: string
+          legal_name: string
+          ie?: string | null
+          email?: string | null
+          phone?: string | null
+          cep: string
+          logradouro: string
+          numero: string
+          complemento?: string | null
+          bairro: string
+          municipio: string
+          codigo_municipio_ibge: string
+          uf: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          user_id?: string
+          document_type?: string
+          document_number?: string
+          legal_name?: string
+          ie?: string | null
+          email?: string | null
+          phone?: string | null
+          cep?: string
+          logradouro?: string
+          numero?: string
+          complemento?: string | null
+          bairro?: string
+          municipio?: string
+          codigo_municipio_ibge?: string
+          uf?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      nfe_sequences: {
+        Row: {
+          store_id: string
+          environment: string
+          series: number
+          last_number: number
+          updated_at: string
+        }
+        Insert: {
+          store_id: string
+          environment: string
+          series: number
+          last_number?: number
+          updated_at?: string
+        }
+        Update: {
+          store_id?: string
+          environment?: string
+          series?: number
+          last_number?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      nfe_documents: {
+        Row: {
+          id: string
+          store_id: string
+          order_id: string
+          user_id: string
+          environment: string
+          series: number
+          number: number | null
+          access_key: string | null
+          status: string
+          sefaz_status_code: string | null
+          sefaz_status_message: string | null
+          sefaz_friendly_message: string | null
+          protocol_number: string | null
+          authorized_at: string | null
+          cancelled_at: string | null
+          cancel_protocol: string | null
+          cancel_justification: string | null
+          xml_unsigned: string | null
+          xml_signed: string | null
+          xml_authorized: string | null
+          xml_cancel: string | null
+          danfe_storage_path: string | null
+          total_value: number
+          payload_snapshot: Json
+          retention_until: string
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          store_id: string
+          order_id: string
+          user_id: string
+          environment: string
+          series: number
+          number?: number | null
+          access_key?: string | null
+          status?: string
+          sefaz_status_code?: string | null
+          sefaz_status_message?: string | null
+          sefaz_friendly_message?: string | null
+          protocol_number?: string | null
+          authorized_at?: string | null
+          cancelled_at?: string | null
+          cancel_protocol?: string | null
+          cancel_justification?: string | null
+          xml_unsigned?: string | null
+          xml_signed?: string | null
+          xml_authorized?: string | null
+          xml_cancel?: string | null
+          danfe_storage_path?: string | null
+          total_value?: number
+          payload_snapshot?: Json
+          retention_until?: string
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          store_id?: string
+          order_id?: string
+          user_id?: string
+          environment?: string
+          series?: number
+          number?: number | null
+          access_key?: string | null
+          status?: string
+          sefaz_status_code?: string | null
+          sefaz_status_message?: string | null
+          sefaz_friendly_message?: string | null
+          protocol_number?: string | null
+          authorized_at?: string | null
+          cancelled_at?: string | null
+          cancel_protocol?: string | null
+          cancel_justification?: string | null
+          xml_unsigned?: string | null
+          xml_signed?: string | null
+          xml_authorized?: string | null
+          xml_cancel?: string | null
+          danfe_storage_path?: string | null
+          total_value?: number
+          payload_snapshot?: Json
+          retention_until?: string
+          created_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      nfe_events: {
+        Row: {
+          id: string
+          nfe_document_id: string
+          store_id: string
+          event_type: string
+          actor_user_id: string | null
+          sefaz_code: string | null
+          message: string | null
+          metadata: Json
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          nfe_document_id: string
+          store_id: string
+          event_type: string
+          actor_user_id?: string | null
+          sefaz_code?: string | null
+          message?: string | null
+          metadata?: Json
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          nfe_document_id?: string
+          store_id?: string
+          event_type?: string
+          actor_user_id?: string | null
+          sefaz_code?: string | null
+          message?: string | null
+          metadata?: Json
+          created_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -523,6 +880,22 @@ export type Database = {
       }
       seller_clients_page: {
         Args: { _store_id: string; _search?: string; _page?: number; _page_size?: number }
+        Returns: Json
+      }
+      is_store_nfe_enabled: {
+        Args: { _store_id: string }
+        Returns: boolean
+      }
+      get_stores_nfe_enabled: {
+        Args: { _store_ids: string[] }
+        Returns: { store_id: string; enabled: boolean }[]
+      }
+      attach_buyer_fiscal_snapshot: {
+        Args: { _order_ids: string[]; _snapshot: Json }
+        Returns: number
+      }
+      nfe_reserve_or_get_document: {
+        Args: { _store_id: string; _order_id: string }
         Returns: Json
       }
     }
