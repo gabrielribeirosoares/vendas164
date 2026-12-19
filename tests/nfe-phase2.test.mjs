@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import forge from "node-forge";
 import { buildNFeAccessKey, computeMod11Dv, validateAccessKey } from "../src/lib/nfe/accessKey.ts";
-import { parsePfxCertificate, ICP_BRASIL_CNPJ_OID } from "../src/lib/nfe/certificateA1.ts";
+import { parsePfxCertificate, ICP_BRASIL_CNPJ_OID, ICP_BRASIL_CPF_OID } from "../src/lib/nfe/certificateA1.ts";
 import {
   clearAllCertificateSessions,
   getStoreCertificateSession,
@@ -164,6 +164,30 @@ test("A1 .pfx parser validates ICP-Brasil OID CNPJ, branch CNPJ-base, password, 
   // Different CNPJ-base rejected
   const wrongCnpjPfx = buildTestPfx({ cnpj: "99888777000166", password: "secret", notBefore: validFrom, notAfter: validTo });
   assert.throws(() => parsePfxCertificate(wrongCnpjPfx, "secret", "11222333000181", { now }), /não pertence à mesma empresa/i);
+
+  // e-CPF (OID 2.16.76.1.3.1) gives explicit guidance message
+  const keys = forge.pki.rsa.generateKeyPair(2048);
+  const cpfCert = forge.pki.createCertificate();
+  cpfCert.publicKey = keys.publicKey;
+  cpfCert.serialNumber = "02";
+  cpfCert.validity.notBefore = validFrom;
+  cpfCert.validity.notAfter = validTo;
+  const attrs = [{ name: "commonName", value: "JOAO TESTE:52998224725" }];
+  cpfCert.setSubject(attrs);
+  cpfCert.setIssuer(attrs);
+  const otherCpf = forge.asn1.create(forge.asn1.Class.CONTEXT_SPECIFIC, 0, true, [
+    forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.OID, false, forge.asn1.oidToDer(ICP_BRASIL_CPF_OID).getBytes()),
+    forge.asn1.create(forge.asn1.Class.CONTEXT_SPECIFIC, 0, true, [
+      forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.OCTETSTRING, false, "0101199052998224725"),
+    ]),
+  ]);
+  const cpfSan = forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SEQUENCE, true, [otherCpf]);
+  cpfCert.setExtensions([{ name: "subjectAltName", value: forge.asn1.toDer(cpfSan).getBytes() }]);
+  cpfCert.sign(keys.privateKey, forge.md.sha256.create());
+  const cpfP12Der = forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(keys.privateKey, [cpfCert], "secret", { algorithm: "3des" })).getBytes();
+  const cpfBytes = new Uint8Array(cpfP12Der.length);
+  for (let i = 0; i < cpfP12Der.length; i++) cpfBytes[i] = cpfP12Der.charCodeAt(i);
+  assert.throws(() => parsePfxCertificate(cpfBytes, "secret", "11222333000181", { now }), /e-CPF/);
 });
 
 test("buildNFeXml builds valid NF-e 4.00 XML for intra/interstate, homologation, and NT 2025.002 IBS/CBS", () => {

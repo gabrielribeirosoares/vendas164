@@ -2,6 +2,7 @@ import forge from "node-forge";
 import { onlyDigits } from "./fiscalValidation.ts";
 
 export const ICP_BRASIL_CNPJ_OID = "2.16.76.1.3.3";
+export const ICP_BRASIL_CPF_OID = "2.16.76.1.3.1";
 
 export interface ParsedA1Certificate {
   commonName: string;
@@ -85,10 +86,67 @@ function findOidValueInAsn1(node: forge.asn1.Asn1, targetOid: string): string | 
   return null;
 }
 
+function hasOidInCertificate(cert: forge.pki.Certificate, targetOid: string): boolean {
+  const sanExt = cert.getExtension("subjectAltName") as
+    | { value?: string; altNames?: Array<{ type: number; value?: unknown }> }
+    | null;
+  if (!sanExt) return false;
+  if (Array.isArray(sanExt.altNames)) {
+    for (const alt of sanExt.altNames) {
+      if (alt.type === 0 && Array.isArray(alt.value) && alt.value[0]?.type === forge.asn1.Type.OID) {
+        try {
+          if (forge.asn1.derToOid(alt.value[0].value) === targetOid) return true;
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+  if (sanExt.value && typeof sanExt.value === "string") {
+    try {
+      const asn1 = forge.asn1.fromDer(sanExt.value);
+      const walk = (node: forge.asn1.Asn1): boolean => {
+        if (node.type === forge.asn1.Type.OID && typeof node.value === "string") {
+          try {
+            if (forge.asn1.derToOid(node.value) === targetOid) return true;
+          } catch {
+            // ignore
+          }
+        }
+        return Array.isArray(node.value) && node.value.some(walk);
+      };
+      return walk(asn1);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 function extractCnpjFromCertificate(cert: forge.pki.Certificate, commonName: string): string | null {
   const sanExt = cert.getExtension("subjectAltName") as
     | { value?: string; altNames?: Array<{ type: number; value?: unknown }> }
     | null;
+
+  // Prefer parsed altNames array (type 0 = otherName) across all ICP-Brasil issuers
+  if (Array.isArray(sanExt?.altNames)) {
+    for (const entry of sanExt.altNames) {
+      if (entry.type === 0 && Array.isArray(entry.value) && entry.value.length >= 2) {
+        const oidNode = entry.value[0];
+        if (oidNode?.type === forge.asn1.Type.OID && typeof oidNode.value === "string") {
+          try {
+            if (forge.asn1.derToOid(oidNode.value) === ICP_BRASIL_CNPJ_OID) {
+              const valText = extractPrintableTextFromAsn1(entry.value[1]);
+              const digits = onlyDigits(valText);
+              if (digits.length >= 14) return digits.slice(0, 14);
+            }
+          } catch {
+            // continue
+          }
+        }
+      }
+    }
+  }
 
   if (sanExt?.value && typeof sanExt.value === "string") {
     try {
@@ -209,6 +267,11 @@ export function parsePfxCertificate(
   const expectedDigits = onlyDigits(expectedStoreCnpj);
   if (expectedDigits.length === 14) {
     if (!cnpj) {
+      if (hasOidInCertificate(cert, ICP_BRASIL_CPF_OID)) {
+        throw new Error(
+          "Este certificado é um e-CPF (Pessoa Física). Para emitir NF-e de loja (CNPJ), a SEFAZ exige um certificado e-CNPJ A1.",
+        );
+      }
       throw new Error(
         "Não foi encontrado CNPJ no certificado (verifique se é um e-CNPJ ICP-Brasil e não um e-CPF).",
       );

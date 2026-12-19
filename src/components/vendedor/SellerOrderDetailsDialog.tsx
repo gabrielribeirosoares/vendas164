@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ReservationDetailSection } from "./ReservationNextAction";
 import { useQuery } from "@tanstack/react-query";
-import { Clock, ExternalLink, Package, RefreshCw } from "lucide-react";
+import { Clock, ExternalLink, FileText, Package, RefreshCw } from "lucide-react";
 import type { CSSProperties } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { brl, getProductSignalAmount, isOrderProntaEntrega, whatsappLink } from "@/lib/format";
@@ -53,6 +53,8 @@ export function SellerOrderDetailsDialog({
   onClose,
   onPaymentChange,
   onDeliveryChange,
+  onEmitNFe,
+  nfeDoc,
 }: {
   group: ReservationGroup;
   initialSection?: ReservationDetailSection;
@@ -60,6 +62,8 @@ export function SellerOrderDetailsDialog({
   onClose: () => void;
   onPaymentChange: (group: ReservationGroup, status: string) => void;
   onDeliveryChange: (group: ReservationGroup, status: string) => void;
+  onEmitNFe?: (group: ReservationGroup) => void;
+  nfeDoc?: { status: string; number?: number | null } | null;
 }) {
   const { data, isPending, isError, isFetching, refetch } = useQuery({
     queryKey: ["seller-reservation-details", group.order.store_id, group.ids],
@@ -386,9 +390,26 @@ export function SellerOrderDetailsDialog({
             </>
           ) : null}
         </div>
-        <Button type="button" variant="outline" onClick={onClose} className="h-11 shrink-0">
-          Voltar às reservas
-        </Button>
+        <div className="flex flex-wrap gap-2 shrink-0">
+          {onEmitNFe && order && (
+            <Button
+              type="button"
+              variant={nfeDoc?.status === "authorized" ? "secondary" : "default"}
+              onClick={() => onEmitNFe(group)}
+              className="h-11 flex-1"
+            >
+              <FileText className="mr-2 size-4" />
+              {nfeDoc?.status === "authorized"
+                ? `NF-e #${nfeDoc.number ?? ""} autorizada`
+                : nfeDoc?.status === "rejected"
+                  ? "Corrigir e reenviar NF-e"
+                  : "Emitir NF-e"}
+            </Button>
+          )}
+          <Button type="button" variant="outline" onClick={onClose} className="h-11 flex-1">
+            Voltar às reservas
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   );

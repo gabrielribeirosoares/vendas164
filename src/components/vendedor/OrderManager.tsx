@@ -9,7 +9,7 @@ import { getStoreFullUrl } from '@/lib/subdomain';
 import { trackOrder } from '@/lib/trackingService';
 import { toast } from 'sonner';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { MessageCircle, Clock, Package, Truck, ChevronDown, CreditCard, Trash2, XCircle, Search, Filter, LayoutGrid, List, Download, Plus, ExternalLink, Zap, Loader2, RefreshCw, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { MessageCircle, Clock, FileText, Package, Truck, ChevronDown, CreditCard, Trash2, XCircle, Search, Filter, LayoutGrid, List, Download, Plus, ExternalLink, Zap, Loader2, RefreshCw, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { notifyCustomerOrderUpdateServer } from '@/lib/push';
 import { syncBlingOrdersStockServer } from '@/lib/bling';
@@ -33,6 +33,7 @@ import { ProductThumbnail } from '@/components/ProductThumbnail';
 import { SellerWorkflowSummary } from './SellerWorkflowSummary';
 import { ReservationNextAction, type ReservationDetailSection } from './ReservationNextAction';
 import { SellerOrderDetailsDialog } from './SellerOrderDetailsDialog';
+import { EmitNFeDialog } from './EmitNFeDialog';
 import { SellerOverview } from '@/components/vendedor/SellerOverview';
 import { InterfaceState } from '@/components/InterfaceState';
 import {
@@ -411,6 +412,42 @@ function OrdersTabContent({
   const [packingSlipOpen, setPackingSlipOpen] = useState(false);
   const [detailsGroup, setDetailsGroup] = useState<GroupedOrderRow | null>(null);
   const [detailsSection, setDetailsSection] = useState<ReservationDetailSection | undefined>();
+  const [emitNFeTarget, setEmitNFeTarget] = useState<GroupedOrderRow | null>(null);
+
+  const { data: storeNfeEnabled = false } = useQuery({
+    queryKey: ["store-nfe-enabled", storeId],
+    enabled: !!storeId,
+    staleTime: 60 * 1000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("is_store_nfe_enabled", { _store_id: storeId! });
+      if (error) return false;
+      return Boolean(data);
+    },
+  });
+
+  const { data: storeNfeDocs = [] } = useQuery({
+    queryKey: ["store-nfe-docs", storeId],
+    enabled: !!storeId && storeNfeEnabled,
+    staleTime: 30 * 1000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("nfe_documents")
+        .select("id, order_id, status, number, series")
+        .eq("store_id", storeId!)
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (error) return [];
+      return data ?? [];
+    },
+  });
+
+  const nfeDocByOrderId = useMemo(() => {
+    const map = new Map<string, { id: string; status: string; number: number | null; series: number }>();
+    for (const doc of storeNfeDocs) {
+      if (!map.has(doc.order_id)) map.set(doc.order_id, doc);
+    }
+    return map;
+  }, [storeNfeDocs]);
   const openReservationDetails = (item: GroupedOrderRow, section?: ReservationDetailSection) => {
     setDetailsSection(section);
     setDetailsGroup(item);
@@ -1532,6 +1569,25 @@ function OrdersTabContent({
                             phone={clientPhone}
                             variant="badge"
                           />
+                          {storeNfeEnabled && o.payment_status !== "cancelado" && o.delivery_status !== "cancelado" && (() => {
+                            const nfeDoc = nfeDocByOrderId.get(o.id);
+                            return (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={nfeDoc?.status === "authorized" ? "secondary" : nfeDoc?.status === "rejected" ? "destructive" : "outline"}
+                                className="h-8 text-xs gap-1.5"
+                                onClick={() => setEmitNFeTarget(item)}
+                              >
+                                <FileText className="size-3.5" />
+                                {nfeDoc?.status === "authorized"
+                                  ? `NF-e #${nfeDoc.number ?? ""}`
+                                  : nfeDoc?.status === "rejected"
+                                    ? "Reenviar NF-e"
+                                    : "Emitir NF-e"}
+                              </Button>
+                            );
+                          })()}
                           <div className="col-span-2 border-t border-border/40 pt-2.5">
                             <label htmlFor={`mobile-signal-${groupId}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">
                               Sinal por unidade
@@ -1770,6 +1826,25 @@ function OrdersTabContent({
                         />
                       </div>
                       <ReservationNextAction paymentStatus={o.payment_status} deliveryStatus={o.delivery_status} releaseDate={o.products?.release_date} onOpenDetails={(section) => openReservationDetails(item, section)} />
+                      {storeNfeEnabled && o.payment_status !== "cancelado" && o.delivery_status !== "cancelado" && (() => {
+                        const nfeDoc = nfeDocByOrderId.get(o.id);
+                        return (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={nfeDoc?.status === "authorized" ? "secondary" : nfeDoc?.status === "rejected" ? "destructive" : "outline"}
+                            className="mt-1 h-6 px-2 text-[10px] gap-1"
+                            onClick={() => setEmitNFeTarget(item)}
+                          >
+                            <FileText className="size-3" />
+                            {nfeDoc?.status === "authorized"
+                              ? `NF-e #${nfeDoc.number ?? ""}`
+                              : nfeDoc?.status === "rejected"
+                                ? "Reenviar NF-e"
+                                : "Emitir NF-e"}
+                          </Button>
+                        );
+                      })()}
                       <p className="text-[9px] text-muted-foreground/50 font-mono mt-0.5">#{groupId.slice(0, 8)}</p>
                     </TableCell>
                     <TableCell className="min-w-[170px] max-w-[250px] align-top py-2.5 px-2">
@@ -2133,7 +2208,33 @@ function OrdersTabContent({
       </CardContent>
 
       {detailsGroup && (
-        <SellerOrderDetailsDialog initialSection={detailsSection} group={detailsGroup} storeColor={storeColor} onClose={() => setDetailsGroup(null)} onPaymentChange={handlePaymentStatusChange} onDeliveryChange={handleDeliveryStatusChange} />
+        <SellerOrderDetailsDialog
+          initialSection={detailsSection}
+          group={detailsGroup}
+          storeColor={storeColor}
+          onClose={() => setDetailsGroup(null)}
+          onPaymentChange={handlePaymentStatusChange}
+          onDeliveryChange={handleDeliveryStatusChange}
+          nfeDoc={nfeDocByOrderId.get(detailsGroup.order.id) ?? null}
+          onEmitNFe={
+            storeNfeEnabled && detailsGroup.order.payment_status !== "cancelado" && detailsGroup.order.delivery_status !== "cancelado"
+              ? (grp) => {
+                  setDetailsGroup(null);
+                  setEmitNFeTarget(grp as GroupedOrderRow);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {storeId && (
+        <EmitNFeDialog
+          open={Boolean(emitNFeTarget)}
+          onOpenChange={(open) => { if (!open) setEmitNFeTarget(null); }}
+          storeId={storeId}
+          order={emitNFeTarget ? emitNFeTarget.order : null}
+          quantity={emitNFeTarget?.quantity ?? 1}
+        />
       )}
 
       {storeId && (

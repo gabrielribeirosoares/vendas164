@@ -9,6 +9,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { CertificateA1SessionCard } from "@/components/vendedor/CertificateA1SessionCard";
+import { NFeDocumentsPanel } from "@/components/vendedor/NFeDocumentsPanel";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
@@ -304,7 +305,9 @@ export function FiscalSettingsTab({ store }: { store: Store }) {
   }
 
   return (
-    <form onSubmit={handleSave} className="space-y-6">
+    <div className="space-y-6">
+      <NFeDocumentsPanel storeId={store.id} settings={form} />
+      <form onSubmit={handleSave} className="space-y-6">
       <Card className="panel border-border/60">
         <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1.5">
@@ -811,5 +814,6 @@ export function FiscalSettingsTab({ store }: { store: Store }) {
         </AlertDialogContent>
       </AlertDialog>
     </form>
+    </div>
   );
 }

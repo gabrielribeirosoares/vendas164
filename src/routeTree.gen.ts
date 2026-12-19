@@ -32,6 +32,10 @@ import { Route as ApiMercadopagoCreatePaymentRouteImport } from './routes/api/me
 import { Route as ApiMercadopagoPaymentStatusRouteImport } from './routes/api/mercadopago/payment-status'
 import { Route as ApiMercadopagoPublicConfigRouteImport } from './routes/api/mercadopago/public-config'
 import { Route as ApiMercadopagoWebhookRouteImport } from './routes/api/mercadopago/webhook'
+import { Route as ApiNfeCancelRouteImport } from './routes/api/nfe/cancel'
+import { Route as ApiNfeInutilizeRouteImport } from './routes/api/nfe/inutilize'
+import { Route as ApiNfeStatusRouteImport } from './routes/api/nfe/status'
+import { Route as ApiNfeTransmitRouteImport } from './routes/api/nfe/transmit'
 import { Route as ApiPaymentProviderSettingsRouteImport } from './routes/api/payment-provider/settings'
 import { Route as ApiRemindersSignalsRouteImport } from './routes/api/reminders/signals'
 import { Route as LojaSlugItemSlugRouteImport } from './routes/loja.$slug.$itemSlug'
@@ -161,6 +165,26 @@ const ApiMercadopagoWebhookRoute = ApiMercadopagoWebhookRouteImport.update({
   path: '/api/mercadopago/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiNfeCancelRoute = ApiNfeCancelRouteImport.update({
+  id: '/api/nfe/cancel',
+  path: '/api/nfe/cancel',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNfeInutilizeRoute = ApiNfeInutilizeRouteImport.update({
+  id: '/api/nfe/inutilize',
+  path: '/api/nfe/inutilize',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNfeStatusRoute = ApiNfeStatusRouteImport.update({
+  id: '/api/nfe/status',
+  path: '/api/nfe/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiNfeTransmitRoute = ApiNfeTransmitRouteImport.update({
+  id: '/api/nfe/transmit',
+  path: '/api/nfe/transmit',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPaymentProviderSettingsRoute =
   ApiPaymentProviderSettingsRouteImport.update({
     id: '/api/payment-provider/settings',
@@ -235,6 +259,10 @@ export interface FileRoutesByFullPath {
   '/api/mercadopago/payment-status': typeof ApiMercadopagoPaymentStatusRoute
   '/api/mercadopago/public-config': typeof ApiMercadopagoPublicConfigRoute
   '/api/mercadopago/webhook': typeof ApiMercadopagoWebhookRoute
+  '/api/nfe/cancel': typeof ApiNfeCancelRoute
+  '/api/nfe/inutilize': typeof ApiNfeInutilizeRoute
+  '/api/nfe/status': typeof ApiNfeStatusRoute
+  '/api/nfe/transmit': typeof ApiNfeTransmitRoute
   '/api/payment-provider/settings': typeof ApiPaymentProviderSettingsRoute
   '/api/reminders/signals': typeof ApiRemindersSignalsRoute
   '/loja/$slug/$itemSlug': typeof LojaSlugItemSlugRoute
@@ -268,6 +296,10 @@ export interface FileRoutesByTo {
   '/api/mercadopago/payment-status': typeof ApiMercadopagoPaymentStatusRoute
   '/api/mercadopago/public-config': typeof ApiMercadopagoPublicConfigRoute
   '/api/mercadopago/webhook': typeof ApiMercadopagoWebhookRoute
+  '/api/nfe/cancel': typeof ApiNfeCancelRoute
+  '/api/nfe/inutilize': typeof ApiNfeInutilizeRoute
+  '/api/nfe/status': typeof ApiNfeStatusRoute
+  '/api/nfe/transmit': typeof ApiNfeTransmitRoute
   '/api/payment-provider/settings': typeof ApiPaymentProviderSettingsRoute
   '/api/reminders/signals': typeof ApiRemindersSignalsRoute
   '/loja/$slug/$itemSlug': typeof LojaSlugItemSlugRoute
@@ -303,6 +335,10 @@ export interface FileRoutesById {
   '/api/mercadopago/payment-status': typeof ApiMercadopagoPaymentStatusRoute
   '/api/mercadopago/public-config': typeof ApiMercadopagoPublicConfigRoute
   '/api/mercadopago/webhook': typeof ApiMercadopagoWebhookRoute
+  '/api/nfe/cancel': typeof ApiNfeCancelRoute
+  '/api/nfe/inutilize': typeof ApiNfeInutilizeRoute
+  '/api/nfe/status': typeof ApiNfeStatusRoute
+  '/api/nfe/transmit': typeof ApiNfeTransmitRoute
   '/api/payment-provider/settings': typeof ApiPaymentProviderSettingsRoute
   '/api/reminders/signals': typeof ApiRemindersSignalsRoute
   '/loja/$slug/$itemSlug': typeof LojaSlugItemSlugRoute
@@ -338,6 +374,10 @@ export interface FileRouteTypes {
     | '/api/mercadopago/payment-status'
     | '/api/mercadopago/public-config'
     | '/api/mercadopago/webhook'
+    | '/api/nfe/cancel'
+    | '/api/nfe/inutilize'
+    | '/api/nfe/status'
+    | '/api/nfe/transmit'
     | '/api/payment-provider/settings'
     | '/api/reminders/signals'
     | '/loja/$slug/$itemSlug'
@@ -371,6 +411,10 @@ export interface FileRouteTypes {
     | '/api/mercadopago/payment-status'
     | '/api/mercadopago/public-config'
     | '/api/mercadopago/webhook'
+    | '/api/nfe/cancel'
+    | '/api/nfe/inutilize'
+    | '/api/nfe/status'
+    | '/api/nfe/transmit'
     | '/api/payment-provider/settings'
     | '/api/reminders/signals'
     | '/loja/$slug/$itemSlug'
@@ -405,6 +449,10 @@ export interface FileRouteTypes {
     | '/api/mercadopago/payment-status'
     | '/api/mercadopago/public-config'
     | '/api/mercadopago/webhook'
+    | '/api/nfe/cancel'
+    | '/api/nfe/inutilize'
+    | '/api/nfe/status'
+    | '/api/nfe/transmit'
     | '/api/payment-provider/settings'
     | '/api/reminders/signals'
     | '/loja/$slug/$itemSlug'
@@ -438,6 +486,10 @@ export interface RootRouteChildren {
   ApiMercadopagoPaymentStatusRoute: typeof ApiMercadopagoPaymentStatusRoute
   ApiMercadopagoPublicConfigRoute: typeof ApiMercadopagoPublicConfigRoute
   ApiMercadopagoWebhookRoute: typeof ApiMercadopagoWebhookRoute
+  ApiNfeCancelRoute: typeof ApiNfeCancelRoute
+  ApiNfeInutilizeRoute: typeof ApiNfeInutilizeRoute
+  ApiNfeStatusRoute: typeof ApiNfeStatusRoute
+  ApiNfeTransmitRoute: typeof ApiNfeTransmitRoute
   ApiPaymentProviderSettingsRoute: typeof ApiPaymentProviderSettingsRoute
   ApiRemindersSignalsRoute: typeof ApiRemindersSignalsRoute
   ApiBlingOauthCallbackRoute: typeof ApiBlingOauthCallbackRoute
@@ -610,6 +662,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMercadopagoWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/nfe/cancel': {
+      id: '/api/nfe/cancel'
+      path: '/api/nfe/cancel'
+      fullPath: '/api/nfe/cancel'
+      preLoaderRoute: typeof ApiNfeCancelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/nfe/inutilize': {
+      id: '/api/nfe/inutilize'
+      path: '/api/nfe/inutilize'
+      fullPath: '/api/nfe/inutilize'
+      preLoaderRoute: typeof ApiNfeInutilizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/nfe/status': {
+      id: '/api/nfe/status'
+      path: '/api/nfe/status'
+      fullPath: '/api/nfe/status'
+      preLoaderRoute: typeof ApiNfeStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/nfe/transmit': {
+      id: '/api/nfe/transmit'
+      path: '/api/nfe/transmit'
+      fullPath: '/api/nfe/transmit'
+      preLoaderRoute: typeof ApiNfeTransmitRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/payment-provider/settings': {
       id: '/api/payment-provider/settings'
       path: '/api/payment-provider/settings'
@@ -725,6 +805,10 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMercadopagoPaymentStatusRoute: ApiMercadopagoPaymentStatusRoute,
   ApiMercadopagoPublicConfigRoute: ApiMercadopagoPublicConfigRoute,
   ApiMercadopagoWebhookRoute: ApiMercadopagoWebhookRoute,
+  ApiNfeCancelRoute: ApiNfeCancelRoute,
+  ApiNfeInutilizeRoute: ApiNfeInutilizeRoute,
+  ApiNfeStatusRoute: ApiNfeStatusRoute,
+  ApiNfeTransmitRoute: ApiNfeTransmitRoute,
   ApiPaymentProviderSettingsRoute: ApiPaymentProviderSettingsRoute,
   ApiRemindersSignalsRoute: ApiRemindersSignalsRoute,
   ApiBlingOauthCallbackRoute: ApiBlingOauthCallbackRoute,
