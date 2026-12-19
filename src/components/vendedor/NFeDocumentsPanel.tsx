@@ -7,7 +7,10 @@ import {
   FileText,
   Hash,
   Loader2,
+  Mail,
+  MessageCircle,
   RefreshCw,
+  Send,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -25,10 +28,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { brl } from "@/lib/format";
+import { brl, whatsappLink } from "@/lib/format";
+import { getStoreFullUrl } from "@/lib/subdomain";
 import { formatAccessKey } from "@/lib/nfe/accessKey";
 import { uint8ArrayToBase64 } from "@/lib/nfe/certificateA1";
 import { getStoreCertificateSession } from "@/lib/nfe/certificateSession";
+import { downloadDanfePdf } from "@/lib/nfe/danfePdf";
 import { getUfInfo, onlyDigits, type StoreFiscalSettings } from "@/lib/nfe/fiscalValidation";
 import {
   cancelNFe,
@@ -42,6 +47,7 @@ import { signNFeXml } from "@/lib/nfe/xmlSigner";
 type NFeDocRow = {
   id: string;
   order_id: string;
+  user_id: string;
   environment: string;
   series: number;
   number: number | null;
@@ -86,13 +92,21 @@ export function NFeDocumentsPanel({
   const [inutFin, setInutFin] = useState("");
   const [inutJust, setInutJust] = useState("");
   const [inutilizing, setInutilizing] = useState(false);
+  const [deliverTarget, setDeliverTarget] = useState<{
+    doc: NFeDocRow;
+    name: string;
+    phone: string;
+    email: string;
+    storeSlug: string;
+  } | null>(null);
+  const [loadingDeliver, setLoadingDeliver] = useState(false);
 
   const { data: docs = [], isLoading, refetch, isFetching } = useQuery({
     queryKey: ["nfe-documents", storeId],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("nfe_documents")
-        .select("id, order_id, environment, series, number, access_key, status, sefaz_status_code, sefaz_friendly_message, protocol_number, xml_authorized, xml_signed, xml_cancel, total_value, created_at")
+        .select("id, order_id, user_id, environment, series, number, access_key, status, sefaz_status_code, sefaz_friendly_message, protocol_number, xml_authorized, xml_signed, xml_cancel, total_value, created_at")
         .eq("store_id", storeId)
         .order("created_at", { ascending: false })
         .limit(100);
@@ -242,6 +256,42 @@ export function NFeDocumentsPanel({
     }
   }
 
+  async function openDeliverDialog(doc: NFeDocRow) {
+    setLoadingDeliver(true);
+    try {
+      const [{ data: orderRow }, { data: storeRow }, { data: buyerFiscal }] = await Promise.all([
+        supabase.from("orders").select("buyer_fiscal_snapshot").eq("id", doc.order_id).maybeSingle(),
+        supabase.from("stores").select("slug").eq("id", storeId).maybeSingle(),
+        supabase.from("buyer_fiscal_profiles").select("legal_name, phone, email").eq("user_id", doc.user_id).maybeSingle(),
+      ]);
+      const snap = orderRow?.buyer_fiscal_snapshot as { legal_name?: string; phone?: string; email?: string } | null | undefined;
+      setDeliverTarget({
+        doc,
+        name: snap?.legal_name || buyerFiscal?.legal_name || "Colecionador",
+        phone: snap?.phone || buyerFiscal?.phone || "",
+        email: snap?.email || buyerFiscal?.email || "",
+        storeSlug: storeRow?.slug || "",
+      });
+    } catch {
+      toast.error("Não foi possível carregar os contatos do comprador.");
+    } finally {
+      setLoadingDeliver(false);
+    }
+  }
+
+  async function logDelivery(doc: NFeDocRow, channel: "whatsapp" | "email") {
+    try {
+      await supabase.from("nfe_events").insert({
+        nfe_document_id: doc.id,
+        store_id: storeId,
+        event_type: "delivered_buyer",
+        message: `Link da NF-e nº ${doc.number} enviado ao comprador via ${channel}.`,
+      });
+    } catch {
+      // non-blocking audit log
+    }
+  }
+
   return (
     <Card className="panel border-border/60">
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -336,6 +386,23 @@ export function NFeDocumentsPanel({
                   </div>
 
                   <div className="flex flex-wrap gap-1.5 shrink-0">
+                    {(doc.xml_authorized || doc.xml_signed) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs"
+                        onClick={() =>
+                          void downloadDanfePdf(
+                            `danfe-${doc.number ?? doc.id}.pdf`,
+                            (doc.xml_authorized || doc.xml_signed)!,
+                          ).catch((e) => toast.error(e instanceof Error ? e.message : "Erro ao gerar DANFE."))
+                        }
+                      >
+                        <FileText className="mr-1 h-3.5 w-3.5" />
+                        DANFE
+                      </Button>
+                    )}
                     {downloadableXml && (
                       <Button
                         type="button"
@@ -346,6 +413,19 @@ export function NFeDocumentsPanel({
                       >
                         <Download className="mr-1 h-3.5 w-3.5" />
                         XML
+                      </Button>
+                    )}
+                    {doc.status === "authorized" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        className="h-8 text-xs"
+                        disabled={loadingDeliver}
+                        onClick={() => void openDeliverDialog(doc)}
+                      >
+                        <Send className="mr-1 h-3.5 w-3.5" />
+                        Enviar
                       </Button>
                     )}
                     {doc.status === "authorized" && (
@@ -443,6 +523,60 @@ export function NFeDocumentsPanel({
               Inutilizar na SEFAZ
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Buyer delivery dialog (WhatsApp / Email) */}
+      <Dialog open={!!deliverTarget} onOpenChange={(o) => (!o ? setDeliverTarget(null) : undefined)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Enviar NF-e #{deliverTarget?.doc.number} ao comprador</DialogTitle>
+            <DialogDescription>
+              Escolha o canal para avisar {deliverTarget?.name} que o DANFE (PDF) e o XML autorizado já estão disponíveis em Meus Pedidos.
+            </DialogDescription>
+          </DialogHeader>
+          {deliverTarget && (() => {
+            const ordersUrl = deliverTarget.storeSlug
+              ? `${getStoreFullUrl(deliverTarget.storeSlug)}#meus-pedidos`
+              : "https://vendas164.com.br/painel";
+            const keyFmt = deliverTarget.doc.access_key ? formatAccessKey(deliverTarget.doc.access_key) : "";
+            const message = `Olá ${deliverTarget.name}! A NF-e nº ${deliverTarget.doc.number} (Série ${deliverTarget.doc.series}) do seu pedido foi autorizada na SEFAZ.\n${keyFmt ? `Chave de acesso: ${keyFmt}\n` : ""}Baixe o DANFE (PDF) e o XML em Meus Pedidos: ${ordersUrl}`;
+            const subject = `NF-e nº ${deliverTarget.doc.number} autorizada — ${settings.nome_fantasia || settings.razao_social || "Vendas 1:64"}`;
+            const hasPhone = onlyDigits(deliverTarget.phone).length >= 10;
+            const hasEmail = Boolean(deliverTarget.email.trim());
+            return (
+              <div className="space-y-3">
+                <div className="rounded-lg border border-border/50 bg-muted/20 p-3 text-xs whitespace-pre-line">
+                  {message}
+                </div>
+                <div className="flex flex-wrap gap-2 justify-end">
+                  {hasPhone && (
+                    <Button asChild size="sm" onClick={() => void logDelivery(deliverTarget.doc, "whatsapp")}>
+                      <a href={whatsappLink(deliverTarget.phone, message)} target="_blank" rel="noreferrer">
+                        <MessageCircle className="mr-1.5 h-4 w-4" />
+                        Enviar por WhatsApp
+                      </a>
+                    </Button>
+                  )}
+                  {hasEmail && (
+                    <Button asChild size="sm" variant="secondary" onClick={() => void logDelivery(deliverTarget.doc, "email")}>
+                      <a
+                        href={`mailto:${encodeURIComponent(deliverTarget.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`}
+                      >
+                        <Mail className="mr-1.5 h-4 w-4" />
+                        Enviar por E-mail
+                      </a>
+                    </Button>
+                  )}
+                  {!hasPhone && !hasEmail && (
+                    <p className="text-xs text-muted-foreground">
+                      Telefone e e-mail do comprador não informados neste pedido.
+                    </p>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </DialogContent>
       </Dialog>
     </Card>

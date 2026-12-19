@@ -18,6 +18,7 @@ import { Countdown } from "@/components/Countdown";
 import { InterfaceState } from "@/components/InterfaceState";
 import { ProductThumbnail } from "@/components/ProductThumbnail";
 import { DeliveryBadge, PaymentBadge } from "@/components/StatusBadge";
+import { BuyerOrderNFeCard, type BuyerAuthorizedNFe } from "@/components/store/BuyerOrderNFeCard";
 import { OrderInstallmentsDialog } from "@/components/vendedor/OrderInstallmentsDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -98,6 +99,34 @@ export function StoreOrdersTab({ store, onOpenCatalog }: StoreOrdersTabProps) {
   });
 
   const allOrders = ordersQuery.data ?? [];
+  const allOrderIds = useMemo(() => allOrders.map((o: any) => o.id as string), [allOrders]);
+
+  const { data: authorizedNfeDocs = [] } = useQuery({
+    queryKey: ["buyer-store-nfe-docs", user?.id, store.id, allOrderIds],
+    enabled: !!user && allOrderIds.length > 0,
+    staleTime: 60 * 1000,
+    queryFn: async (): Promise<BuyerAuthorizedNFe[]> => {
+      try {
+        const { data, error } = await supabase
+          .from("nfe_documents")
+          .select("id, order_id, number, series, access_key, protocol_number, xml_authorized, authorized_at")
+          .in("order_id", allOrderIds)
+          .eq("status", "authorized");
+        if (error) return [];
+        return (data ?? []) as BuyerAuthorizedNFe[];
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  const nfeByOrderId = useMemo(() => {
+    const map = new Map<string, BuyerAuthorizedNFe>();
+    for (const doc of authorizedNfeDocs) {
+      map.set(doc.order_id, doc);
+    }
+    return map;
+  }, [authorizedNfeDocs]);
   const inProgressOrders = useMemo(
     () => allOrders.filter((o: any) => o.delivery_status !== "entregue"),
     [allOrders],
@@ -442,6 +471,8 @@ export function StoreOrdersTab({ store, onOpenCatalog }: StoreOrdersTabProps) {
                       </Button>
                     )}
                   </div>
+
+                  <BuyerOrderNFeCard doc={nfeByOrderId.get(o.id)} />
 
                   {o.tracking_code && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/20 bg-muted/20 p-3 text-xs">

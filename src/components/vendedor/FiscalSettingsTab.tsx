@@ -86,6 +86,7 @@ function createDefaultForm(store: Store): StoreFiscalSettings {
     default_ibs_cbs_cst: "",
     default_ibs_cbs_cclasstrib: "",
     default_ibs_aliq: null,
+    default_ibs_mun_aliq: null,
     default_cbs_aliq: null,
     nat_op: "VENDA DE MERCADORIA",
     info_complementar: "Documento emitido por ME ou EPP optante pelo Simples Nacional.",
@@ -96,6 +97,7 @@ export function FiscalSettingsTab({ store }: { store: Store }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<StoreFiscalSettings>(() => createDefaultForm(store));
   const [ibsAliqInput, setIbsAliqInput] = useState("");
+  const [ibsMunAliqInput, setIbsMunAliqInput] = useState("");
   const [cbsAliqInput, setCbsAliqInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [lookingUpCep, setLookingUpCep] = useState(false);
@@ -118,6 +120,7 @@ export function FiscalSettingsTab({ store }: { store: Store }) {
     if (!loadedSettings) {
       setForm(createDefaultForm(store));
       setIbsAliqInput("");
+      setIbsMunAliqInput("");
       setCbsAliqInput("");
       return;
     }
@@ -131,6 +134,11 @@ export function FiscalSettingsTab({ store }: { store: Store }) {
     setIbsAliqInput(
       loadedSettings.default_ibs_aliq !== null && loadedSettings.default_ibs_aliq !== undefined
         ? String(loadedSettings.default_ibs_aliq)
+        : "",
+    );
+    setIbsMunAliqInput(
+      loadedSettings.default_ibs_mun_aliq !== null && loadedSettings.default_ibs_mun_aliq !== undefined
+        ? String(loadedSettings.default_ibs_mun_aliq)
         : "",
     );
     setCbsAliqInput(
@@ -218,8 +226,13 @@ export function FiscalSettingsTab({ store }: { store: Store }) {
     }
 
     const parsedIbs = ibsAliqInput.trim() ? Number(ibsAliqInput.replace(",", ".")) : null;
+    const parsedIbsMun = ibsMunAliqInput.trim() ? Number(ibsMunAliqInput.replace(",", ".")) : null;
     const parsedCbs = cbsAliqInput.trim() ? Number(cbsAliqInput.replace(",", ".")) : null;
-    if ((parsedIbs !== null && Number.isNaN(parsedIbs)) || (parsedCbs !== null && Number.isNaN(parsedCbs))) {
+    if (
+      (parsedIbs !== null && Number.isNaN(parsedIbs)) ||
+      (parsedIbsMun !== null && Number.isNaN(parsedIbsMun)) ||
+      (parsedCbs !== null && Number.isNaN(parsedCbs))
+    ) {
       return toast.error("As alíquotas IBS/CBS devem ser numéricas.");
     }
 
@@ -260,15 +273,25 @@ export function FiscalSettingsTab({ store }: { store: Store }) {
         default_ibs_cbs_cst: form.default_ibs_cbs_cst?.trim() || null,
         default_ibs_cbs_cclasstrib: form.default_ibs_cbs_cclasstrib?.trim() || null,
         default_ibs_aliq: parsedIbs,
+        default_ibs_mun_aliq: parsedIbsMun,
         default_cbs_aliq: parsedCbs,
         nat_op: form.nat_op.trim().toUpperCase() || "VENDA DE MERCADORIA",
         info_complementar: form.info_complementar?.trim() || null,
         updated_at: new Date().toISOString(),
       };
 
-      const { error } = await supabase
+      let { error } = await supabase
         .from("store_fiscal_settings")
         .upsert(payload, { onConflict: "store_id" });
+
+      if (error && (error.code === "PGRST204" || error.message?.includes("default_ibs_mun_aliq"))) {
+        const retryPayload = { ...payload };
+        delete (retryPayload as { default_ibs_mun_aliq?: number | null }).default_ibs_mun_aliq;
+        const retry = await supabase
+          .from("store_fiscal_settings")
+          .upsert(retryPayload, { onConflict: "store_id" });
+        error = retry.error;
+      }
 
       if (error) throw error;
 
@@ -725,7 +748,7 @@ export function FiscalSettingsTab({ store }: { store: Store }) {
             <p className="text-xs text-muted-foreground">
               Preencha apenas conforme orientação do seu contador (opcional enquanto a regra estiver facultativa para Simples Nacional). A plataforma apenas aplica os códigos configurados sem arbitrar tributação.
             </p>
-            <div className="grid gap-4 sm:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-5">
               <div className="space-y-2">
                 <Label htmlFor="fiscal-ibscbs-cst">CST IBS/CBS</Label>
                 <Input
@@ -747,19 +770,28 @@ export function FiscalSettingsTab({ store }: { store: Store }) {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="fiscal-ibs-aliq">Alíquota IBS (%)</Label>
+                <Label htmlFor="fiscal-ibs-aliq">Alíquota IBS UF (%)</Label>
                 <Input
                   id="fiscal-ibs-aliq"
-                  placeholder="Ex: 0.10"
+                  placeholder="Ex: 0.05"
                   value={ibsAliqInput}
                   onChange={(e) => setIbsAliqInput(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="fiscal-ibs-mun-aliq">Alíquota IBS Mun (%)</Label>
+                <Input
+                  id="fiscal-ibs-mun-aliq"
+                  placeholder="Ex: 0.05"
+                  value={ibsMunAliqInput}
+                  onChange={(e) => setIbsMunAliqInput(e.target.value)}
                 />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="fiscal-cbs-aliq">Alíquota CBS (%)</Label>
                 <Input
                   id="fiscal-cbs-aliq"
-                  placeholder="Ex: 0.90"
+                  placeholder="Ex: 10.40"
                   value={cbsAliqInput}
                   onChange={(e) => setCbsAliqInput(e.target.value)}
                 />

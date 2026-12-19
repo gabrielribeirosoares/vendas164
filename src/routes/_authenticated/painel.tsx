@@ -18,6 +18,7 @@ import type { PixItemDetail } from "@/components/PixPaymentDialog";
 const PixPaymentDialog = lazy(() => import("@/components/PixPaymentDialog").then((m) => ({ default: m.PixPaymentDialog })));
 const CheckoutPaymentDialog = lazy(() => import("@/components/CheckoutPaymentDialog").then((m) => ({ default: m.CheckoutPaymentDialog })));
 import { DeliveryBadge, PaymentBadge } from "@/components/StatusBadge";
+import { BuyerOrderNFeCard, type BuyerAuthorizedNFe } from "@/components/store/BuyerOrderNFeCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -276,6 +277,34 @@ function CustomerDashboardContent() {
 
   const orders = useMemo(() => ordersQuery.data?.pages.flatMap(page => page.rows) ?? [], [ordersQuery.data]);
   const ordersLoading = ordersQuery.isLoading;
+  const orderIdsForNfe = useMemo(() => orders.map((o: any) => o.id as string), [orders]);
+
+  const { data: buyerNfeDocs = [] } = useQuery({
+    queryKey: ["buyer-panel-nfe-docs", user?.id, orderIdsForNfe],
+    enabled: !!user && orderIdsForNfe.length > 0,
+    staleTime: 60 * 1000,
+    queryFn: async (): Promise<BuyerAuthorizedNFe[]> => {
+      try {
+        const { data, error } = await supabase
+          .from("nfe_documents")
+          .select("id, order_id, number, series, access_key, protocol_number, xml_authorized, authorized_at")
+          .in("order_id", orderIdsForNfe)
+          .eq("status", "authorized");
+        if (error) return [];
+        return (data ?? []) as BuyerAuthorizedNFe[];
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  const nfeByOrderId = useMemo(() => {
+    const map = new Map<string, BuyerAuthorizedNFe>();
+    for (const doc of buyerNfeDocs) {
+      map.set(doc.order_id, doc);
+    }
+    return map;
+  }, [buyerNfeDocs]);
 
   const { data: garageOrders } = useQuery({
     queryKey: ["my-garage", user?.id, profile?.phone],
@@ -1132,6 +1161,8 @@ function CustomerDashboardContent() {
                       </div>
                     );
                   })()}
+
+                  <BuyerOrderNFeCard doc={nfeByOrderId.get(o.id)} />
 
                   {/* BLOCO DO CÓDIGO DE RASTREIO DOS CORREIOS */}
                   {o.tracking_code && (

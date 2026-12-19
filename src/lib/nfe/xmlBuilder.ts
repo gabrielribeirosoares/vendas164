@@ -31,6 +31,7 @@ export interface NFeItemInput {
   ibsCbsCst?: string | null;
   ibsCbsCClassTrib?: string | null;
   ibsAliq?: number | null;
+  ibsMunAliq?: number | null;
   cbsAliq?: number | null;
 }
 
@@ -310,9 +311,10 @@ export function buildNFeXml(input: NFeBuildInput): NFeBuildResult {
       hasIbsCbs = true;
       const vBC = round2(Math.max(0, vProd - vDescItem));
       const pIBSUF = Number(item.ibsAliq ?? store.default_ibs_aliq ?? 0);
+      const pIBSMun = Number(item.ibsMunAliq ?? store.default_ibs_mun_aliq ?? 0);
       const pCBS = Number(item.cbsAliq ?? store.default_cbs_aliq ?? 0);
       const vIBSUF = round2((vBC * pIBSUF) / 100);
-      const vIBSMun = 0;
+      const vIBSMun = round2((vBC * pIBSMun) / 100);
       const vIBS = round2(vIBSUF + vIBSMun);
       const vCBS = round2((vBC * pCBS) / 100);
 
@@ -329,7 +331,7 @@ export function buildNFeXml(input: NFeBuildInput): NFeBuildResult {
         `<gIBSCBS>`,
         `<vBC>${fmtMoney(vBC)}</vBC>`,
         `<gIBSUF><pIBSUF>${fmtQtyOrUnit(pIBSUF)}</pIBSUF><vIBSUF>${fmtMoney(vIBSUF)}</vIBSUF></gIBSUF>`,
-        `<gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun>`,
+        `<gIBSMun><pIBSMun>${fmtQtyOrUnit(pIBSMun)}</pIBSMun><vIBSMun>${fmtMoney(vIBSMun)}</vIBSMun></gIBSMun>`,
         `<vIBS>${fmtMoney(vIBS)}</vIBS>`,
         `<gCBS><pCBS>${fmtQtyOrUnit(pCBS)}</pCBS><vCBS>${fmtMoney(vCBS)}</vCBS></gCBS>`,
         `</gIBSCBS>`,

@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Download,
   FileCode2,
+  FileText,
   KeyRound,
   Loader2,
   ShieldCheck,
@@ -27,6 +28,7 @@ import {
 } from "@/lib/nfe/certificateSession";
 import { formatCpfCnpj, validateStoreFiscalReadiness, type StoreFiscalSettings } from "@/lib/nfe/fiscalValidation";
 import { buildNFeXml } from "@/lib/nfe/xmlBuilder";
+import { openDanfePdfInNewTab } from "@/lib/nfe/danfePdf";
 import { signNFeXml } from "@/lib/nfe/xmlSigner";
 import { validateNFeXml } from "@/lib/nfe/xmlValidator";
 
@@ -324,10 +326,21 @@ export function CertificateA1SessionCard({
                 <CheckCircle2 className={`h-4 w-4 ${testXmlResult.valid ? "text-emerald-500" : "text-destructive"}`} />
                 <span>{testXmlResult.valid ? "XML NF-e 4.00 válido e assinado localmente" : "XML com erros de validação"}</span>
               </div>
-              <Button type="button" variant="outline" size="sm" onClick={handleDownloadTestXml}>
-                <Download className="mr-1.5 h-3.5 w-3.5" />
-                Baixar XML assinado
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void openDanfePdfInNewTab(testXmlResult.xml).catch((e) => toast.error(e instanceof Error ? e.message : "Erro ao gerar DANFE."))}
+                >
+                  <FileText className="mr-1.5 h-3.5 w-3.5" />
+                  Prévia DANFE (PDF)
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={handleDownloadTestXml}>
+                  <Download className="mr-1.5 h-3.5 w-3.5" />
+                  Baixar XML assinado
+                </Button>
+              </div>
             </div>
             <p className="font-mono text-[11px] break-all text-muted-foreground">
               Chave: {formatAccessKey(testXmlResult.chNFe)}

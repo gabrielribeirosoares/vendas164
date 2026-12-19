@@ -7,6 +7,7 @@ import {
   FileText,
   KeyRound,
   Loader2,
+  MessageCircle,
   Search,
   Send,
   ShieldCheck,
@@ -45,10 +46,11 @@ import {
   type StoreFiscalSettings,
 } from "@/lib/nfe/fiscalValidation";
 import { downloadXmlFile, transmitNFe, type SefazTransmitResponse } from "@/lib/nfe/nfeApi";
+import { downloadDanfePdf } from "@/lib/nfe/danfePdf";
 import { buildNFeXml } from "@/lib/nfe/xmlBuilder";
 import { signNFeXml } from "@/lib/nfe/xmlSigner";
 import { validateNFeXml } from "@/lib/nfe/xmlValidator";
-import { brl } from "@/lib/format";
+import { brl, whatsappLink } from "@/lib/format";
 
 export interface EmitNFeOrderLike {
   id: string;
@@ -573,15 +575,45 @@ export function EmitNFeDialog({
                     </span>
                   </div>
                   {result.ok && result.xmlAuthorized && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => downloadXmlFile(`nfe-${result.accessKey || order.id}.xml`, result.xmlAuthorized!)}
-                    >
-                      <Download className="mr-1.5 h-3.5 w-3.5" />
-                      Baixar XML autorizado
-                    </Button>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          void downloadDanfePdf(`danfe-${result.accessKey || order.id}.pdf`, result.xmlAuthorized!).catch((e) =>
+                            toast.error(e instanceof Error ? e.message : "Erro ao gerar DANFE."),
+                          )
+                        }
+                      >
+                        <FileText className="mr-1.5 h-3.5 w-3.5" />
+                        DANFE (PDF)
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => downloadXmlFile(`nfe-${result.accessKey || order.id}.xml`, result.xmlAuthorized!)}
+                      >
+                        <Download className="mr-1.5 h-3.5 w-3.5" />
+                        XML
+                      </Button>
+                      {onlyDigits(buyerForm.phone || order.profiles?.phone).length >= 10 && (
+                        <Button type="button" size="sm" variant="secondary" asChild>
+                          <a
+                            href={whatsappLink(
+                              buyerForm.phone || order.profiles?.phone || "",
+                              `Olá ${buyerForm.legal_name || "colecionador"}! A NF-e do seu pedido já foi autorizada na SEFAZ.\nChave de acesso: ${result.accessKey ? formatAccessKey(result.accessKey) : ""}\nVocê pode baixar o DANFE (PDF) e o XML em "Meus Pedidos" no Vendas 1:64.`,
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <MessageCircle className="mr-1.5 h-3.5 w-3.5" />
+                            WhatsApp
+                          </a>
+                        </Button>
+                      )}
+                    </div>
                   )}
                 </div>
                 <p className="text-muted-foreground">{result.friendly.friendlyMessage}</p>

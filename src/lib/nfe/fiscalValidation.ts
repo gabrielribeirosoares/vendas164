@@ -113,6 +113,7 @@ export interface StoreFiscalSettings {
   default_ibs_cbs_cst?: string | null;
   default_ibs_cbs_cclasstrib?: string | null;
   default_ibs_aliq?: number | null;
+  default_ibs_mun_aliq?: number | null;
   default_cbs_aliq?: number | null;
   nat_op: string;
   info_complementar?: string | null;
