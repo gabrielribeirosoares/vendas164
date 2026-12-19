@@ -327,7 +327,7 @@ test("Phase 1 UI wires Fiscal/NF-e settings tab, product fiscal fields, and chec
   assert.match(vendedor, /<TabsContent value="fiscal"/);
   assert.match(fiscalTab, /Ativar ambiente de Produção da NF-e\?/);
   assert.match(fiscalTab, /Reforma Tributária — Campos IBS \/ CBS \(NT 2025\.002\)/);
-  assert.match(fiscalTab, /Assinatura local, zero armazenamento/);
+  assert.match(fiscalTab, /CertificateA1SessionCard/);
   assert.match(productManager, /ProductFiscalFieldsSection/);
   assert.match(productManager, /stripFiscalColumns/);
   assert.match(cartDrawer, /resolveBuyerFiscalForCheckout/);

@@ -6,9 +6,9 @@ import {
   FileText,
   Loader2,
   Search,
-  ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { CertificateA1SessionCard } from "@/components/vendedor/CertificateA1SessionCard";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
@@ -776,17 +776,7 @@ export function FiscalSettingsTab({ store }: { store: Store }) {
         </CardContent>
       </Card>
 
-      <Card className="panel border-emerald-500/30 bg-emerald-500/5">
-        <CardContent className="flex items-start gap-3 py-4">
-          <ShieldCheck className="h-5 w-5 text-emerald-500 shrink-0 mt-0.5" />
-          <div className="space-y-1 text-xs">
-            <p className="font-semibold text-sm text-foreground">Certificado Digital A1 — Assinatura local, zero armazenamento</p>
-            <p className="text-muted-foreground">
-              O arquivo <code className="px-1 py-0.5 rounded bg-muted">.pfx</code> e a senha do seu certificado A1 não são enviados nem salvos aqui. Na hora de emitir uma NF-e, você seleciona o certificado na memória do navegador para assinar o XML localmente (com manutenção opcional apenas em RAM enquanto a aba estiver aberta), e a conexão mTLS com a SEFAZ descarta os bytes da memória imediatamente após transmitir.
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+      <CertificateA1SessionCard settings={form} />
 
       <div className="flex justify-end">
         <Button type="submit" disabled={saving} className="min-w-44">
