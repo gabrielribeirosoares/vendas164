@@ -102,6 +102,54 @@ export function formatDeadlineHours(hours: number | null | undefined): string {
   return `${days} ${days === 1 ? "dia" : "dias"} e ${remaining}h`;
 }
 
+export interface ProductBulkDiscountInfo {
+  threshold: number;
+  unitPrice: number;
+  regularUnitPrice: number;
+  savingsPerUnit: number;
+  discountPercent: number;
+  isApplied: boolean;
+  remainingToUnlock: number;
+  totalSavings: number;
+}
+
+export function getProductBulkDiscountInfo(product: any, quantity: number = 1): ProductBulkDiscountInfo | null {
+  const threshold = Math.floor(Number(product?.bulk_discount_threshold ?? 0));
+  const rawBulkPrice = product?.bulk_discount_price;
+  const unitPrice = rawBulkPrice != null && rawBulkPrice !== "" ? Number(rawBulkPrice) : NaN;
+  const regularUnitPrice = Number(product?.price ?? 0);
+
+  if (
+    !Number.isFinite(threshold) ||
+    threshold < 2 ||
+    !Number.isFinite(unitPrice) ||
+    unitPrice < 0 ||
+    !Number.isFinite(regularUnitPrice) ||
+    regularUnitPrice <= 0 ||
+    unitPrice >= regularUnitPrice
+  ) {
+    return null;
+  }
+
+  const safeQty = Math.max(1, Math.floor(Number(quantity) || 1));
+  const savingsPerUnit = Math.round((regularUnitPrice - unitPrice) * 100) / 100;
+  const discountPercent = Math.round(((regularUnitPrice - unitPrice) / regularUnitPrice) * 100);
+  const isApplied = safeQty >= threshold;
+  const remainingToUnlock = Math.max(0, threshold - safeQty);
+  const totalSavings = isApplied ? Math.round(savingsPerUnit * safeQty * 100) / 100 : 0;
+
+  return {
+    threshold,
+    unitPrice,
+    regularUnitPrice,
+    savingsPerUnit,
+    discountPercent,
+    isApplied,
+    remainingToUnlock,
+    totalSavings,
+  };
+}
+
 export function getProductInstallmentInfo(product: any, quantity: number = 1) {
   const maxInst = Number(product?.max_installments ?? 1);
   if (maxInst <= 1) return null;

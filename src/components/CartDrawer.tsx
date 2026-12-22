@@ -1,9 +1,9 @@
-import { getCartAvailableStock } from "@/lib/productVariants";
+import { getCartAvailableStock, getColorVariants, getVariantPricingProduct } from "@/lib/productVariants";
 import { useEffect, useState, useRef } from 'react';
 import { useCartStore } from '@/lib/cart';
 import { checkoutCart, reservationErrorMessage } from '@/lib/reservations';
 import { notifySellerNewOrderServer } from '@/lib/push';
-import { brl } from '@/lib/format';
+import { brl, getProductBulkDiscountInfo } from '@/lib/format';
 import { ShoppingBag, Trash2, Loader2, ChevronRight, Minus, Plus, RefreshCw, Store as StoreIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -212,7 +212,13 @@ export function CartDrawer() {
                   </header>
 
                   <div className="divide-y divide-border/40">
-                    {storeItems.map(item => (
+                    {storeItems.map(item => {
+                      const variant = getColorVariants(item.pricingProduct).find(v => v.id === item.variantId);
+                      const itemPricingProduct = item.pricingProduct
+                        ? getVariantPricingProduct(item.pricingProduct, variant)
+                        : undefined;
+                      const itemBulk = getProductBulkDiscountInfo(itemPricingProduct, item.quantity);
+                      return (
                       <article key={item.id} className="p-3.5">
                         <div className="flex gap-3">
                           <div className="size-20 shrink-0 overflow-hidden rounded-xl border border-border/30 bg-muted/50">
@@ -240,6 +246,15 @@ export function CartDrawer() {
                             {item.quantity > 1 && (
                               <p className="text-xs text-muted-foreground">{brl(item.unitPriceForChosenOption)} por unidade</p>
                             )}
+                            {itemBulk?.isApplied ? (
+                              <p className="mt-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                                Desconto por quantidade aplicado ({brl(itemBulk.unitPrice)}/un.)
+                              </p>
+                            ) : itemBulk && getCartAvailableStock(item) >= itemBulk.threshold ? (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                Leve {itemBulk.threshold}+ un. por <strong className="font-semibold text-emerald-600 dark:text-emerald-400">{brl(itemBulk.unitPrice)}</strong>/un.
+                              </p>
+                            ) : null}
                           </div>
                           <Button
                             variant="ghost"
@@ -304,7 +319,8 @@ export function CartDrawer() {
                           </dl>
                         </div>
                       </article>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   <footer className="flex items-center justify-between border-t border-border/40 bg-muted/20 px-3.5 py-2.5 text-xs">

@@ -1,7 +1,7 @@
 import { getColorVariants } from "@/lib/productVariants";
 import type { MouseEvent } from "react";
 import type { Product } from "@/lib/cart";
-import { brl, getProductInstallmentInfo, getProductSignalAmount, isProntaEntrega } from "@/lib/format";
+import { brl, getProductBulkDiscountInfo, getProductInstallmentInfo, getProductSignalAmount, isProntaEntrega } from "@/lib/format";
 import { getProductUrl } from "@/lib/subdomain";
 import { formatStoreProductCardStock } from "@/lib/stock";
 import { getReadableTextColor } from "@/lib/storeCustomizations";
@@ -31,6 +31,7 @@ export function StoreProductCard({
   const ready = isProntaEntrega(product);
   const signal = getProductSignalAmount(product);
   const installment = getProductInstallmentInfo(product);
+  const bulkDiscount = getProductBulkDiscountInfo(product);
   const url = getProductUrl(storeSlug, product.slug || product.id);
   const metadata = [product.brand, product.scale].filter(Boolean).join(" · ");
 
@@ -111,6 +112,11 @@ export function StoreProductCard({
             {installment && (
               <p className="text-muted-foreground">
                 Até <strong className="font-semibold text-foreground">{installment.maxInstallments}x de {brl(installment.installmentValue)}</strong>
+              </p>
+            )}
+            {bulkDiscount && (
+              <p className="font-medium text-emerald-600 dark:text-emerald-400">
+                {bulkDiscount.threshold}+ un.: <strong className="font-semibold">{brl(bulkDiscount.unitPrice)}</strong>/un.
               </p>
             )}
           </div>

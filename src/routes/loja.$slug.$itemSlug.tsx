@@ -3,7 +3,7 @@ import { getColorVariants, getVariantPricingProduct } from "@/lib/productVariant
 import { type CSSProperties, useEffect, useState, useMemo, useRef } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Clock, Package, Share2, ArrowLeft, Store as StoreIcon, CreditCard, ShoppingBag, Zap, Minus, Plus, Info, ChevronLeft, ChevronRight, ZoomIn, Loader2 } from "lucide-react";
+import { CalendarDays, Clock, Package, Share2, ArrowLeft, Store as StoreIcon, CreditCard, ShoppingBag, Zap, Minus, Plus, Info, ChevronLeft, ChevronRight, ZoomIn, Loader2, Tag } from "lucide-react";
 import { toast } from "sonner";
 import { createServerFn } from "@tanstack/react-start";
 import { AppHeader } from "@/components/AppHeader";
@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/integrations/supabase/client";
-import { brl, formatDeadlineHours, getInstallmentOptions, getProductInstallmentInfo, getProductSignalAmount, hasNoSignalRequirement, isProntaEntrega } from "@/lib/format";
+import { brl, formatDeadlineHours, getInstallmentOptions, getProductBulkDiscountInfo, getProductInstallmentInfo, getProductSignalAmount, hasNoSignalRequirement, isProntaEntrega } from "@/lib/format";
 import { formatStockRemaining } from "@/lib/stock";
 import { useSession } from "@/lib/session";
 import { joinWaitlist, checkoutCart, reservationErrorMessage } from "@/lib/reservations";
@@ -268,6 +268,21 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
   const downPaymentToPay = hasNoSignal ? 0 : Math.min(totalPriceCalculated, signalInfo.amount);
   const remainingBalanceCalculated = Math.max(0, totalPriceCalculated - downPaymentToPay);
   const installmentValCalculated = selectedInstallment > 1 ? totalPriceCalculated / selectedInstallment : totalPriceCalculated;
+  const bulkDiscount = getProductBulkDiscountInfo(pricingProduct, quantity);
+  const maxQuantity = Math.min(availableStock, 100);
+  const regularTotalForChosenOption = bulkDiscount?.isApplied
+    ? (getInstallmentOptions({
+        ...pricingProduct,
+        bulk_discount_threshold: null,
+        bulk_discount_price: null,
+        bulk_has_installment_surcharge: false,
+        bulk_installment_price: null,
+      }, quantity).find((o) => o.value === selectedInstallment)?.totalPrice ?? null)
+    : null;
+  const appliedBulkSavings =
+    regularTotalForChosenOption != null && regularTotalForChosenOption > totalPriceCalculated
+      ? Math.round((regularTotalForChosenOption - totalPriceCalculated) * 100) / 100
+      : 0;
 
   async function handleReserve() {
     if (!product) return;
@@ -622,6 +637,11 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
                 <span className="font-display text-3xl sm:text-4xl font-extrabold text-primary">
                   {brl(unitPriceForChosenOption * quantity)}
                 </span>
+                {bulkDiscount?.isApplied && regularTotalForChosenOption != null && regularTotalForChosenOption > totalPriceCalculated && (
+                  <span className="text-sm text-muted-foreground line-through tabular-nums">
+                    {brl(regularTotalForChosenOption)}
+                  </span>
+                )}
                 {quantity > 1 && (
                   <span className="text-xs text-muted-foreground">
                     ({quantity}x {brl(unitPriceForChosenOption)})
@@ -648,6 +668,50 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
                   </p>
                 );
               })()}
+
+              {bulkDiscount && (
+                bulkDiscount.isApplied ? (
+                  <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-700 dark:text-emerald-300">
+                    <div className="flex items-center gap-2">
+                      <Tag className="size-3.5 shrink-0" />
+                      <span>
+                        <strong>Desconto por quantidade aplicado!</strong> {brl(unitPriceForChosenOption)}/un.
+                      </span>
+                    </div>
+                    {appliedBulkSavings > 0 && (
+                      <span>
+                        Economia de <strong>{brl(appliedBulkSavings)}</strong>
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 text-foreground">
+                      <Tag className="size-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>
+                        Desconto por quantidade: a partir de <strong>{bulkDiscount.threshold} unidades</strong> por{" "}
+                        <strong className="text-emerald-600 dark:text-emerald-400">{brl(bulkDiscount.unitPrice)}</strong>/un.
+                        {bulkDiscount.discountPercent > 0 && (
+                          <span className="ml-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                            (-{bulkDiscount.discountPercent}%)
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    {product.is_open && isEligibleToBuyWaitlist && availableStock >= bulkDiscount.threshold && !needsColor && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 rounded-lg border-emerald-500/35 px-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                        onClick={() => setQuantity(Math.min(maxQuantity, bulkDiscount.threshold))}
+                      >
+                        Levar {bulkDiscount.threshold} un.
+                      </Button>
+                    )}
+                  </div>
+                )
+              )}
 
               {/* Destaque exclusivo para Pré-venda (Sinal, Saldo e Prazos) */}
               {!isPronta && (
@@ -746,8 +810,8 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
                           size="icon"
                           className="h-11 w-11 rounded-lg"
                           aria-label="Aumentar quantidade"
-                          onClick={() => setQuantity(Math.min(availableStock, 10, quantity + 1))}
-                          disabled={quantity >= Math.min(availableStock, 10)}
+                          onClick={() => setQuantity(Math.min(maxQuantity, quantity + 1))}
+                          disabled={quantity >= maxQuantity}
                         >
                           <Plus className="size-3.5" />
                         </Button>
@@ -793,6 +857,14 @@ export function ProductView({ slug: slugProp, itemSlug: itemSlugProp }: { slug?:
                       <span>Total</span>
                       <strong className="text-sm font-bold text-foreground">{brl(totalPriceCalculated)}</strong>
                     </div>
+                    {bulkDiscount?.isApplied && appliedBulkSavings > 0 && (
+                      <div className="flex items-center justify-between gap-3">
+                        <span>Desconto ({bulkDiscount.threshold}+ un.)</span>
+                        <strong className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          - {brl(appliedBulkSavings)}
+                        </strong>
+                      </div>
+                    )}
                     {!isPronta && !hasNoSignal && (
                       <>
                         <div className="flex items-center justify-between gap-3">
