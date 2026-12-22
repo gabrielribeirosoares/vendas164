@@ -21,6 +21,8 @@ import { Route as AuthenticatedVendedorRouteImport } from './routes/_authenticat
 import { Route as ApiTrackingRouteImport } from './routes/api/tracking'
 import { Route as LojaSlugRouteImport } from './routes/loja.$slug'
 import { Route as ProdutoIdRouteImport } from './routes/produto.$id'
+import { Route as ApiAdminCreateStoreRouteImport } from './routes/api/admin/create-store'
+import { Route as ApiAdminTransferStoreRouteImport } from './routes/api/admin/transfer-store'
 import { Route as ApiBlingSyncStockRouteImport } from './routes/api/bling/sync-stock'
 import { Route as ApiBlingWebhookRouteImport } from './routes/api/bling/webhook'
 import { Route as ApiInfinitepayCreatePaymentRouteImport } from './routes/api/infinitepay/create-payment'
@@ -103,6 +105,16 @@ const LojaSlugRoute = LojaSlugRouteImport.update({
 const ProdutoIdRoute = ProdutoIdRouteImport.update({
   id: '/produto/$id',
   path: '/produto/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminCreateStoreRoute = ApiAdminCreateStoreRouteImport.update({
+  id: '/api/admin/create-store',
+  path: '/api/admin/create-store',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminTransferStoreRoute = ApiAdminTransferStoreRouteImport.update({
+  id: '/api/admin/transfer-store',
+  path: '/api/admin/transfer-store',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiBlingSyncStockRoute = ApiBlingSyncStockRouteImport.update({
@@ -248,6 +260,8 @@ export interface FileRoutesByFullPath {
   '/api/tracking': typeof ApiTrackingRoute
   '/loja/$slug': typeof LojaSlugRouteWithChildren
   '/produto/$id': typeof ProdutoIdRoute
+  '/api/admin/create-store': typeof ApiAdminCreateStoreRoute
+  '/api/admin/transfer-store': typeof ApiAdminTransferStoreRoute
   '/api/bling/sync-stock': typeof ApiBlingSyncStockRoute
   '/api/bling/webhook': typeof ApiBlingWebhookRoute
   '/api/infinitepay/create-payment': typeof ApiInfinitepayCreatePaymentRoute
@@ -285,6 +299,8 @@ export interface FileRoutesByTo {
   '/api/tracking': typeof ApiTrackingRoute
   '/loja/$slug': typeof LojaSlugRouteWithChildren
   '/produto/$id': typeof ProdutoIdRoute
+  '/api/admin/create-store': typeof ApiAdminCreateStoreRoute
+  '/api/admin/transfer-store': typeof ApiAdminTransferStoreRoute
   '/api/bling/sync-stock': typeof ApiBlingSyncStockRoute
   '/api/bling/webhook': typeof ApiBlingWebhookRoute
   '/api/infinitepay/create-payment': typeof ApiInfinitepayCreatePaymentRoute
@@ -324,6 +340,8 @@ export interface FileRoutesById {
   '/api/tracking': typeof ApiTrackingRoute
   '/loja/$slug': typeof LojaSlugRouteWithChildren
   '/produto/$id': typeof ProdutoIdRoute
+  '/api/admin/create-store': typeof ApiAdminCreateStoreRoute
+  '/api/admin/transfer-store': typeof ApiAdminTransferStoreRoute
   '/api/bling/sync-stock': typeof ApiBlingSyncStockRoute
   '/api/bling/webhook': typeof ApiBlingWebhookRoute
   '/api/infinitepay/create-payment': typeof ApiInfinitepayCreatePaymentRoute
@@ -363,6 +381,8 @@ export interface FileRouteTypes {
     | '/api/tracking'
     | '/loja/$slug'
     | '/produto/$id'
+    | '/api/admin/create-store'
+    | '/api/admin/transfer-store'
     | '/api/bling/sync-stock'
     | '/api/bling/webhook'
     | '/api/infinitepay/create-payment'
@@ -400,6 +420,8 @@ export interface FileRouteTypes {
     | '/api/tracking'
     | '/loja/$slug'
     | '/produto/$id'
+    | '/api/admin/create-store'
+    | '/api/admin/transfer-store'
     | '/api/bling/sync-stock'
     | '/api/bling/webhook'
     | '/api/infinitepay/create-payment'
@@ -438,6 +460,8 @@ export interface FileRouteTypes {
     | '/api/tracking'
     | '/loja/$slug'
     | '/produto/$id'
+    | '/api/admin/create-store'
+    | '/api/admin/transfer-store'
     | '/api/bling/sync-stock'
     | '/api/bling/webhook'
     | '/api/infinitepay/create-payment'
@@ -475,6 +499,8 @@ export interface RootRouteChildren {
   ApiTrackingRoute: typeof ApiTrackingRoute
   LojaSlugRoute: typeof LojaSlugRouteWithChildren
   ProdutoIdRoute: typeof ProdutoIdRoute
+  ApiAdminCreateStoreRoute: typeof ApiAdminCreateStoreRoute
+  ApiAdminTransferStoreRoute: typeof ApiAdminTransferStoreRoute
   ApiBlingSyncStockRoute: typeof ApiBlingSyncStockRoute
   ApiBlingWebhookRoute: typeof ApiBlingWebhookRoute
   ApiInfinitepayCreatePaymentRoute: typeof ApiInfinitepayCreatePaymentRoute
@@ -583,6 +609,20 @@ declare module '@tanstack/react-router' {
       path: '/produto/$id'
       fullPath: '/produto/$id'
       preLoaderRoute: typeof ProdutoIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/create-store': {
+      id: '/api/admin/create-store'
+      path: '/api/admin/create-store'
+      fullPath: '/api/admin/create-store'
+      preLoaderRoute: typeof ApiAdminCreateStoreRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/transfer-store': {
+      id: '/api/admin/transfer-store'
+      path: '/api/admin/transfer-store'
+      fullPath: '/api/admin/transfer-store'
+      preLoaderRoute: typeof ApiAdminTransferStoreRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/bling/sync-stock': {
@@ -794,6 +834,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTrackingRoute: ApiTrackingRoute,
   LojaSlugRoute: LojaSlugRouteWithChildren,
   ProdutoIdRoute: ProdutoIdRoute,
+  ApiAdminCreateStoreRoute: ApiAdminCreateStoreRoute,
+  ApiAdminTransferStoreRoute: ApiAdminTransferStoreRoute,
   ApiBlingSyncStockRoute: ApiBlingSyncStockRoute,
   ApiBlingWebhookRoute: ApiBlingWebhookRoute,
   ApiInfinitepayCreatePaymentRoute: ApiInfinitepayCreatePaymentRoute,

@@ -46,7 +46,6 @@ import {
   type StoreFiscalSettings,
 } from "@/lib/nfe/fiscalValidation";
 import { downloadXmlFile, transmitNFe, type SefazTransmitResponse } from "@/lib/nfe/nfeApi";
-import { downloadDanfePdf } from "@/lib/nfe/danfePdf";
 import { buildNFeXml } from "@/lib/nfe/xmlBuilder";
 import { signNFeXml } from "@/lib/nfe/xmlSigner";
 import { validateNFeXml } from "@/lib/nfe/xmlValidator";
@@ -580,11 +579,13 @@ export function EmitNFeDialog({
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() =>
-                          void downloadDanfePdf(`danfe-${result.accessKey || order.id}.pdf`, result.xmlAuthorized!).catch((e) =>
-                            toast.error(e instanceof Error ? e.message : "Erro ao gerar DANFE."),
-                          )
-                        }
+                        onClick={() => {
+                          void import("@/lib/nfe/danfePdf")
+                            .then(({ downloadDanfePdf }) =>
+                              downloadDanfePdf(`danfe-${result.accessKey || order.id}.pdf`, result.xmlAuthorized!),
+                            )
+                            .catch((e) => toast.error(e instanceof Error ? e.message : "Erro ao gerar DANFE."));
+                        }}
                       >
                         <FileText className="mr-1.5 h-3.5 w-3.5" />
                         DANFE (PDF)

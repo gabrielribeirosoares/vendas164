@@ -33,7 +33,6 @@ import { getStoreFullUrl } from "@/lib/subdomain";
 import { formatAccessKey } from "@/lib/nfe/accessKey";
 import { uint8ArrayToBase64 } from "@/lib/nfe/certificateA1";
 import { getStoreCertificateSession } from "@/lib/nfe/certificateSession";
-import { downloadDanfePdf } from "@/lib/nfe/danfePdf";
 import { getUfInfo, onlyDigits, type StoreFiscalSettings } from "@/lib/nfe/fiscalValidation";
 import {
   cancelNFe,
@@ -392,12 +391,13 @@ export function NFeDocumentsPanel({
                         size="sm"
                         variant="outline"
                         className="h-8 text-xs"
-                        onClick={() =>
-                          void downloadDanfePdf(
-                            `danfe-${doc.number ?? doc.id}.pdf`,
-                            (doc.xml_authorized || doc.xml_signed)!,
-                          ).catch((e) => toast.error(e instanceof Error ? e.message : "Erro ao gerar DANFE."))
-                        }
+                        onClick={() => {
+                          void import("@/lib/nfe/danfePdf")
+                            .then(({ downloadDanfePdf }) =>
+                              downloadDanfePdf(`danfe-${doc.number ?? doc.id}.pdf`, (doc.xml_authorized || doc.xml_signed)!),
+                            )
+                            .catch((e) => toast.error(e instanceof Error ? e.message : "Erro ao gerar DANFE."));
+                        }}
                       >
                         <FileText className="mr-1 h-3.5 w-3.5" />
                         DANFE

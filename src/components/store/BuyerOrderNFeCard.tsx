@@ -2,7 +2,6 @@ import { Copy, Download, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { formatAccessKey } from "@/lib/nfe/accessKey";
-import { downloadDanfePdf } from "@/lib/nfe/danfePdf";
 import { downloadXmlFile } from "@/lib/nfe/nfeApi";
 
 export interface BuyerAuthorizedNFe {
@@ -53,11 +52,11 @@ export function BuyerOrderNFeCard({ doc }: { doc: BuyerAuthorizedNFe | undefined
           size="sm"
           variant="outline"
           className="h-7 text-[11px] gap-1"
-          onClick={() =>
-            void downloadDanfePdf(`danfe-${doc.number ?? doc.id}.pdf`, doc.xml_authorized!).catch((e) =>
-              toast.error(e instanceof Error ? e.message : "Erro ao gerar DANFE."),
-            )
-          }
+          onClick={() => {
+            void import("@/lib/nfe/danfePdf")
+              .then(({ downloadDanfePdf }) => downloadDanfePdf(`danfe-${doc.number ?? doc.id}.pdf`, doc.xml_authorized!))
+              .catch((e) => toast.error(e instanceof Error ? e.message : "Erro ao gerar DANFE."));
+          }}
         >
           <FileText className="size-3" /> DANFE (PDF)
         </Button>

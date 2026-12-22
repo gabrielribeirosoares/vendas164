@@ -28,7 +28,6 @@ import {
 } from "@/lib/nfe/certificateSession";
 import { formatCpfCnpj, validateStoreFiscalReadiness, type StoreFiscalSettings } from "@/lib/nfe/fiscalValidation";
 import { buildNFeXml } from "@/lib/nfe/xmlBuilder";
-import { openDanfePdfInNewTab } from "@/lib/nfe/danfePdf";
 import { signNFeXml } from "@/lib/nfe/xmlSigner";
 import { validateNFeXml } from "@/lib/nfe/xmlValidator";
 
@@ -331,7 +330,11 @@ export function CertificateA1SessionCard({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => void openDanfePdfInNewTab(testXmlResult.xml).catch((e) => toast.error(e instanceof Error ? e.message : "Erro ao gerar DANFE."))}
+                  onClick={() => {
+                    void import("@/lib/nfe/danfePdf")
+                      .then(({ openDanfePdfInNewTab }) => openDanfePdfInNewTab(testXmlResult.xml))
+                      .catch((e) => toast.error(e instanceof Error ? e.message : "Erro ao gerar DANFE."));
+                  }}
                 >
                   <FileText className="mr-1.5 h-3.5 w-3.5" />
                   Prévia DANFE (PDF)

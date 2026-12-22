@@ -18,6 +18,7 @@ import {
   QrCode,
   RefreshCw,
   Share2,
+  ArrowRightLeft,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppHeader } from "@/components/AppHeader";
@@ -50,6 +51,9 @@ import { SellerSectionHeader } from "@/components/vendedor/SellerSectionHeader";
 import { SellerOnboardingChecklist } from "@/components/vendedor/SellerOnboardingChecklist";
 import { SellerMobileQuickNav, type SellerTabBadge } from "@/components/vendedor/SellerMobileQuickNav";
 import { StoreShareQrDialog } from "@/components/vendedor/StoreShareQrDialog";
+import { AdminCreateStoreDialog } from "@/components/vendedor/AdminCreateStoreDialog";
+import { AdminTransferStoreDialog } from "@/components/vendedor/AdminTransferStoreDialog";
+import { isDemoEmail } from "@/lib/adminStoreHelpers";
 import type { WaitlistRow } from "@/components/vendedor/WaitlistManager";
 
 // Abas pesadas carregadas sob demanda (code splitting)
@@ -163,9 +167,10 @@ export function parseStoreSubscription(store: any) {
 }
 
 export const Route = createFileRoute("/_authenticated/vendedor")({
-  validateSearch: (search) => {
+  validateSearch: (search: Record<string, unknown>): { tab?: string; storeId?: string } => {
     return {
-      tab: search.tab,
+      tab: typeof search.tab === "string" ? search.tab : undefined,
+      storeId: typeof search.storeId === "string" ? search.storeId : undefined,
     };
   },
   head: () => ({
@@ -187,9 +192,34 @@ function SellerDashboard() {
   const { user, loading: sessionLoading } = useSession();
   const queryClient = useQueryClient();
   const navigate = Route.useNavigate();
-  const search = Route.useSearch() as { tab?: string };
+  const search = Route.useSearch() as { tab?: string; storeId?: string };
   const activeTab = search.tab || "produtos";
-  const setActiveTab = (tab: string) => navigate({ search: { tab }, replace: true });
+
+  const {
+    data: isAdmin = false,
+    isError: isAdminCheckError,
+    isFetching: isAdminChecking,
+    refetch: retryAdminCheck,
+  } = useQuery({
+    queryKey: ["is-platform-admin", user?.id],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("is_platform_admin");
+      if (error) throw error;
+      return data === true;
+    },
+  });
+
+  const managedStoreId = isAdmin && search.storeId ? search.storeId : undefined;
+  const setActiveTab = (tab: string) =>
+    navigate({
+      search: managedStoreId ? { tab, storeId: managedStoreId } : { tab },
+      replace: true,
+    });
+  const openAdminManagedStore = (targetStoreId: string) =>
+    navigate({ search: { tab: "produtos", storeId: targetStoreId }, replace: true });
+  const exitAdminManagedStore = (tab = "admin_moderation") =>
+    navigate({ search: { tab }, replace: true });
   const [onlyOutOfStock, setOnlyOutOfStock] = useState(false);
   const [orderFocus, setOrderFocus] = useState<"atrasado" | "envios" | "vencendo" | undefined>();
   const [trialDismissed, setTrialDismissed] = useState(false);
@@ -219,14 +249,13 @@ function SellerDashboard() {
   }, [navigate]);
 
   const { data: store, isLoading } = useQuery({
-    queryKey: ["my-store", user?.id],
+    queryKey: ["my-store", user?.id, managedStoreId ?? "own"],
     enabled: !!user,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("stores")
-        .select("*")
-        .eq("owner_id", user!.id)
-        .maybeSingle();
+      const baseQuery = supabase.from("stores").select("*");
+      const { data, error } = managedStoreId
+        ? await baseQuery.eq("id", managedStoreId).maybeSingle()
+        : await baseQuery.eq("owner_id", user!.id).maybeSingle();
       if (error) throw error;
       return data;
     },
@@ -283,26 +312,11 @@ function SellerDashboard() {
   }, [store?.name, activeTab]);
 
 
-  const {
-    data: isAdmin = false,
-    isError: isAdminCheckError,
-    isFetching: isAdminChecking,
-    refetch: retryAdminCheck,
-  } = useQuery({
-    queryKey: ["is-platform-admin", user?.id],
-    enabled: !!user,
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("is_platform_admin");
-      if (error) throw error;
-      return data === true;
-    },
-  });
-
   useEffect(() => {
     if (store && activeTab === "rodinhas" && !store.wheels_enabled) {
-      void navigate({ search: { tab: "produtos" }, replace: true });
+      void navigate({ search: managedStoreId ? { tab: "produtos", storeId: managedStoreId } : { tab: "produtos" }, replace: true });
     }
-  }, [store, activeTab, navigate]);
+  }, [store, activeTab, managedStoreId, navigate]);
 
   const needsProducts = ["produtos", "pronta_entrega", "rodinhas", "reservas", "fila_espera"].includes(activeTab) || !!manualReservationWaitlist;
   const needsFullWaitlist = activeTab === "fila_espera";
@@ -514,7 +528,7 @@ function SellerDashboard() {
     );
   }
 
-  if (subInfo.isRejected) {
+  if (subInfo.isRejected && !managedStoreId) {
     return (
       <div className="min-h-screen">
         <AppHeader store={store} />
@@ -568,6 +582,26 @@ function SellerDashboard() {
     <div className="min-h-screen" style={storeThemeStyle}>
       <AppHeader store={store} />
       <main className="mx-auto max-w-6xl px-4 py-10">
+        {managedStoreId && store && store.owner_id !== user?.id && (
+          <Alert className="mb-6 border-amber-500/40 bg-amber-500/10">
+            <ShieldCheck className="size-4 text-amber-600" />
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span>
+                <strong>Modo Admin:</strong> gerenciando a loja <strong>{store.name}</strong> (
+                <span className="font-mono">/loja/{store.slug}</span>). Alterações aqui afetam diretamente essa loja.
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => exitAdminManagedStore("admin_moderation")}>
+                  Voltar à Moderação
+                </Button>
+                <Button type="button" size="sm" variant="secondary" onClick={() => exitAdminManagedStore("produtos")}>
+                  Voltar para minha loja
+                </Button>
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
+
         {isAdminCheckError && (
           <Alert variant="destructive" className="mb-6">
             <ShieldAlert className="size-4" />
@@ -819,7 +853,7 @@ function SellerDashboard() {
 
           {isAdmin && (
             <TabsContent value="admin_moderation" className="mt-5">
-              <AdminModerationPanel />
+              <AdminModerationPanel onManageStore={openAdminManagedStore} />
             </TabsContent>
           )}
           </Suspense>
@@ -1006,9 +1040,15 @@ function CreateStore({ userId, userEmail, onCreated }: { userId: string; userEma
   );
 }
 
-function AdminModerationPanel() {
+function AdminModerationPanel({
+  onManageStore,
+}: {
+  onManageStore: (storeId: string) => void;
+}) {
   const queryClient = useQueryClient();
   const [submitting, setSubmitting] = useState(false);
+  const [createStoreOpen, setCreateStoreOpen] = useState(false);
+  const [transferStoreTarget, setTransferStoreTarget] = useState<any>(null);
   // Estado do Modal de Gerenciamento de Assinatura e Dias de Teste
   const [wheelsSaving, setWheelsSaving] = useState<string | null>(null);
   async function toggleWheels(st: {id:string; wheels_enabled?:boolean}) {
@@ -1204,7 +1244,10 @@ function AdminModerationPanel() {
                 Defina lojas como <strong>Assinantes Ativos</strong>, adicione mais <strong>dias de teste</strong> ou suspenda contas.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button size="sm" onClick={() => setCreateStoreOpen(true)} className="gap-1.5 text-xs font-semibold">
+                <Plus className="size-3.5" /> Criar nova loja
+              </Button>
               <Badge className="bg-emerald-600 text-white text-xs gap-1">
                 <Crown className="size-3" /> {subscribersCount} Assinantes
               </Badge>
@@ -1233,7 +1276,7 @@ function AdminModerationPanel() {
                 return (
                   <div
                     key={st.id}
-                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+                    className={`flex flex-col gap-3 rounded-xl border p-3.5 transition-colors ${
                       sub.isSubscriber
                         ? "border-emerald-500/30 bg-emerald-500/5"
                         : sub.isTrial
@@ -1242,7 +1285,7 @@ function AdminModerationPanel() {
                     }`}
                   >
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-sm text-foreground">{st.name}</span>
                         <span className="text-muted-foreground font-mono text-[11px]">(/loja/{st.slug})</span>
                         
@@ -1259,6 +1302,11 @@ function AdminModerationPanel() {
                         {sub.type === "expired" && (
                           <Badge variant="outline" className="border-amber-500/40 text-amber-600 bg-amber-500/10 text-[10px] py-0 font-medium">
                             🟡 {sub.label}
+                          </Badge>
+                        )}
+                        {isDemoEmail(st.owner?.email) && (
+                          <Badge variant="outline" className="border-violet-500/40 text-violet-600 bg-violet-500/10 text-[10px] py-0 font-semibold">
+                            Demo
                           </Badge>
                         )}
                       </div>
@@ -1283,7 +1331,7 @@ function AdminModerationPanel() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-border/30">
                       <Button
                         size="sm"
                         variant="default"
@@ -1291,6 +1339,24 @@ function AdminModerationPanel() {
                         onClick={() => openManageModal(st)}
                       >
                         <Settings className="size-3.5" /> Gerenciar Assinatura / Dias
+                      </Button>
+
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="text-xs gap-1.5"
+                        onClick={() => onManageStore(st.id)}
+                      >
+                        <ExternalLink className="size-3.5" /> Abrir painel
+                      </Button>
+
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="text-xs gap-1.5"
+                        onClick={() => setTransferStoreTarget(st)}
+                      >
+                        <ArrowRightLeft className="size-3.5" /> Transferir dono
                       </Button>
 
                       <Button size="sm" variant="outline" disabled={wheelsSaving !== null} aria-pressed={!!st.wheels_enabled} onClick={() => void toggleWheels(st)}>
@@ -1332,7 +1398,7 @@ function AdminModerationPanel() {
           <CardContent>
             <div className="space-y-3">
               {rejectedStores.map((st: any) => (
-                <div key={st.id} className="flex items-center justify-between border-b border-border/40 pb-2 pt-1 text-xs">
+                <div key={st.id} className="flex flex-col gap-3 border-b border-border/40 pb-3 pt-2 text-xs">
                   <div>
                     <span className="font-bold text-foreground">{st.name}</span>{" "}
                     <span className="text-muted-foreground">(/loja/{st.slug})</span>
@@ -1341,7 +1407,23 @@ function AdminModerationPanel() {
                       <p className="text-[11px] text-destructive mt-0.5">Motivo: {st.rejection_reason}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="text-xs gap-1.5"
+                      onClick={() => onManageStore(st.id)}
+                    >
+                      <ExternalLink className="size-3.5" /> Abrir painel
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-xs gap-1.5"
+                      onClick={() => setTransferStoreTarget(st)}
+                    >
+                      <ArrowRightLeft className="size-3.5" /> Transferir dono
+                    </Button>
                     <Button
                       size="sm"
                       className="text-xs gap-1.5"
@@ -1524,6 +1606,16 @@ function AdminModerationPanel() {
           )}
         </DialogContent>
       </Dialog>
+
+      <AdminCreateStoreDialog
+        open={createStoreOpen}
+        onOpenChange={setCreateStoreOpen}
+        onManageStore={onManageStore}
+      />
+      <AdminTransferStoreDialog
+        store={transferStoreTarget}
+        onClose={() => setTransferStoreTarget(null)}
+      />
     </div>
   );
 }
