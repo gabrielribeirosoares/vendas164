@@ -5,6 +5,7 @@ import React, { useState, useRef, useMemo, useEffect, useDeferredValue } from 'r
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { brl, isOrderProntaEntrega, whatsappLink } from '@/lib/format';
+import { getOrderRemainingBalance, getWhatsAppTemplates } from '@/lib/orderWhatsApp';
 import { getStoreFullUrl } from '@/lib/subdomain';
 import { trackOrder } from '@/lib/trackingService';
 import { toast } from 'sonner';
@@ -108,69 +109,6 @@ function isMissingPaginationRpc(error: { code?: string; message?: string } | nul
     error.message?.includes("seller_orders_page") ||
     error.message?.includes("404")
   );
-}
-
-function getOrderSummaryMessage(o: OrderRow, quantity: number, displayName: string, paymentUrl?: string) {
-  const modelName = `${o.products?.brand || ''} ${o.products?.model || 'Miniatura'}${o.variant_name ? ` — ${o.variant_name}` : ''}`.trim();
-  const total = Number(o.total_price) * quantity;
-  const customSignal = Number((o.products as any)?.down_payment_amount || 0);
-  const expectedSignal = (customSignal > 0 ? customSignal : Math.round(Number(o.total_price) * 0.2 * 100) / 100) * quantity;
-  const isPronta = isOrderProntaEntrega(o);
-  const isSemSinal = o.payment_status === "sem_sinal" || o.payment_status === "pagar_na_chegada" || isPronta;
-
-  let msg = `Olá ${displayName},\n\nAqui é o resumo da sua reserva:\n- Miniatura: *${modelName}*\n`;
-  if (quantity > 1) msg += `- Quantidade: ${quantity}x\n`;
-  msg += `- Valor total: *${brl(total)}*\n`;
-
-  if (o.payment_status === "aguardando_sinal") {
-    msg += `- Sinal a pagar: *${brl(expectedSignal)}*\n`;
-  } else if (o.payment_status === "sinal_pago") {
-    const paidInsts = (o.order_installments || []).filter((i: any) => i.status === "paid");
-    const totalPaidInsts = paidInsts.reduce((acc: number, curr: any) => acc + Number(curr.amount), 0);
-    const dynamicBalance = Math.max(0, total - (Number(o.down_payment) * quantity) - totalPaidInsts);
-    msg += `- Sinal pago: *${brl(Number(o.down_payment) * quantity)}*\n- Saldo a pagar: *${brl(dynamicBalance)}*\n`;
-  } else if (o.payment_status === "quitado") {
-    msg += `- Status: *Totalmente Quitado*\n`;
-  } else if (isPronta && isSemSinal) {
-    msg += `- Status: *Pronta Entrega (Envio Imediato)*\n`;
-  } else if (isSemSinal) {
-    msg += `- Pagamento na chegada do produto.\n`;
-  }
-
-  if (paymentUrl && o.payment_status !== "quitado" && o.payment_status !== "cancelado" && o.delivery_status !== "cancelado") {
-    msg += `\n💳 *Pagar online com segurança:* ${paymentUrl}\n`;
-  }
-
-  msg += `\nAgradecemos a preferência!`;
-  return msg;
-}
-function getWhatsAppTemplates(o: OrderRow, quantity: number, displayName: string, storePixKey?: string, paymentUrl?: string) {
-  const modelName = `${o.products?.brand || ''} ${o.products?.model || 'Miniatura'}${o.variant_name ? ` — ${o.variant_name}` : ''}`.trim();
-  const customSignal = Number((o.products as any)?.down_payment_amount || 0);
-  const expectedSignal = (customSignal > 0 ? customSignal : Math.round(Number(o.total_price) * 0.2 * 100) / 100) * quantity;
-  const signal = Number(o.down_payment) > 0 ? Number(o.down_payment) * quantity : expectedSignal;
-  const paidInsts = (o.order_installments || []).filter((i: any) => i.status === "paid");
-  const totalPaidInsts = paidInsts.reduce((acc: number, curr: any) => acc + Number(curr.amount), 0);
-  const remaining = o.payment_status === "quitado" || o.payment_status === "cancelado" || o.delivery_status === "cancelado" ? 0 : Math.max(0, (Number(o.total_price) * quantity) - signal - totalPaidInsts);
-  const tracking = o.tracking_code?.trim();
-  const trackingLink = tracking ? `https://rastreamento.correios.com.br/app/index.php?codigo=${encodeURIComponent(tracking)}` : '';
-  const pixInfo = storePixKey ? `\n\n🔑 *Chave PIX da loja:* ${storePixKey}` : '';
-  const paymentLinkInfo = paymentUrl ? `\n\n💳 *Pagar online com segurança:* ${paymentUrl}` : '';
-
-  const summary = getOrderSummaryMessage(o, quantity, displayName, paymentUrl);
-
-  const signalReminder = `Olá ${displayName}!\n\nPassando para lembrar da sua reserva da miniatura *${modelName}*${quantity > 1 ? ` (${quantity}x)` : ''}.\n\n📌 *Valor do Sinal:* ${brl(signal)}${o.reservation_expires_at ? `\n⏳ *Prazo de Validade:* ${new Date(o.reservation_expires_at).toLocaleDateString("pt-BR")}` : ''}${pixInfo}${paymentLinkInfo}\n\nAssim que efetuar o pagamento do sinal, nos envie o comprovante para confirmarmos sua reserva! Muito obrigado!`;
-
-  const arrived = `Olá ${displayName}, ótimas notícias! 📦🎉\n\nA sua miniatura *${modelName}*${quantity > 1 ? ` (${quantity}x)` : ''} acabou de chegar em nosso estoque!\n\n💰 *Saldo a pagar:* ${brl(remaining)}${pixInfo}${paymentLinkInfo}\n\nPor favor, nos envie o comprovante e confirme seu endereço de entrega para realizarmos o despacho!`;
-
-  const shipped = `Olá ${displayName}! 🚚💨\n\nSeu pedido da miniatura *${modelName}* foi postado e já está a caminho!\n\n📦 *Código de Rastreio:* ${tracking || 'Em processamento'}${trackingLink ? `\n🔗 *Acompanhe pelo link:* ${trackingLink}` : ''}\n\nQualquer dúvida estamos à disposição!`;
-
-  return {
-    summary,
-    signalReminder,
-    arrived,
-    shipped,
-  };
 }
 
 interface OrderWhatsAppDropdownProps {
@@ -1506,14 +1444,7 @@ function OrdersTabContent({
                           <div className="min-w-0 text-right">
                             <p className="text-xs text-muted-foreground">Saldo a pagar</p>
                             <p className="mt-0.5 break-words text-base font-bold text-primary tabular-nums">
-                              {(() => {
-                                if(o.payment_status === "quitado" || o.payment_status === "cancelado" || o.delivery_status === "cancelado") return brl(0);
-                                const total = Number(o.total_price) * quantity;
-                                const sinal = Number(o.down_payment) * quantity;
-                                const paidInsts = (o.order_installments || []).filter((i: any) => i.status === "paid");
-                                const totalPaidInsts = paidInsts.reduce((acc: number, curr: any) => acc + Number(curr.amount), 0);
-                                return brl(Math.max(0, total - sinal - totalPaidInsts));
-                              })()}
+                              {brl(getOrderRemainingBalance(o, quantity))}
                             </p>
                           </div>
                         </div>
@@ -1855,15 +1786,7 @@ function OrdersTabContent({
                     <TableCell className="w-[85px] align-top py-2.5 px-2 text-right">
                       <div className="flex flex-col gap-1 items-end">
                         <span className="font-bold text-xs text-primary whitespace-nowrap">
-                          {(() => {
-                            if(o.payment_status === "quitado" || o.payment_status === "cancelado" || o.delivery_status === "cancelado") return brl(0);
-                            const total = Number(o.total_price) * quantity;
-                            const sinal = Number(o.down_payment) * quantity;
-                            const paidInsts = (o.order_installments || []).filter((i: any) => i.status === "paid");
-                            const totalPaidInsts = paidInsts.reduce((acc: number, curr: any) => acc + Number(curr.amount), 0);
-                            const saldo = Math.max(0, total - sinal - totalPaidInsts);
-                            return brl(saldo);
-                          })()}
+                          {brl(getOrderRemainingBalance(o, quantity))}
                         </span>
                         <div className="no-print">
                           <OrderInstallmentsDialog

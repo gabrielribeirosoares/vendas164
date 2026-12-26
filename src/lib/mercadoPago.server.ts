@@ -243,6 +243,7 @@ export function pendingAmount(order: {
     case "sinal_pago": amount = total - signal; break;
     case "pendente":
     case "sem_sinal":
+    case "pagar_na_chegada":
     case "pronta_entrega": amount = total; break;
     default: throw new Error("Pedido indisponível para pagamento.");
   }
